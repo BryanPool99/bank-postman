@@ -1,0 +1,4140 @@
+{
+  "info": {
+    "_postman_id": "168520dd-2c37-44f1-9ebf-965aabaca281",
+    "name": "Bank - Fase 2",
+    "description": "# Bank - Fase 2\n\nColeccion enfocada en la **Parte II** del proyecto bancario: perfiles VIP/PYME, comisiones, transferencias, reportes y la infraestructura Eureka/Gateway/circuit breaker.\n\n## Requisitos\n\n- Importar tambien `Bank-Fase2.postman_environment.json` y seleccionarlo.\n- Tener arriba MongoDB, Config Server (8888), Eureka (8761), Gateway (8080) y los cuatro microservicios.\n- Ejecutar primero la carpeta **00 Setup**: guarda todos los IDs en variables de coleccion.\n\n## Orden\n\n1. `00 Setup`\n2. `01 Eureka + Gateway`\n3. `02 VIP`\n4. `03 PYME`\n5. `04 Comisiones`\n6. `05 Transferencias`\n7. `06 Reportes`\n8. `07 Resiliencia` (opcional, requiere `runResilience=true` y detener servicios a proposito)\n\n## Notas\n\n- Los documentos, tarjetas y cuentas se generan con variables dinamicas, por lo que la coleccion se puede ejecutar varias veces.\n- La comision se prueba con 20 depositos explicitos de 1.00 y un 21.º que paga 2.00.\n- La carpeta 07 usa `pm.execution.skipRequest()`: con `runResilience=false` se omite completa y la suite normal queda verde. Requiere Postman 10.17 o superior.\n- No cubre Kafka, JWT, Redis ni Yanki: esas piezas son de la Parte III y no estan implementadas.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 Setup",
+      "description": "Ejecutar primero. Crea clientes, tarjetas, creditos y cuentas base, y guarda todos los IDs en variables de coleccion. Los documentos y tarjetas son dinamicos para permitir re-ejecuciones.",
+      "item": [
+        {
+          "name": "00.01 Crear cliente PERSONAL VIP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Crea el cliente PERSONAL con perfil VIP. Guarda `vipCustomerId`.\n\nEl documento usa variables dinamicas para que la coleccion pueda ejecutarse varias veces sin chocar con el indice unico de `documentNumber`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"profile\": \"VIP\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"VIP-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Valeria\",\n  \"lastName\": \"Ipanaque\",\n  \"email\": \"valeria.vip@bank.test\",\n  \"phone\": \"987100001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('vipCustomerId', body.id);",
+                  "  pm.test('Perfil VIP', () => pm.expect(body.profile).to.eql('VIP'));",
+                  "  pm.test('Tipo PERSONAL', () => pm.expect(body.customerType).to.eql('PERSONAL'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.02 Crear tarjeta de credito VIP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "La regla VIP exige una tarjeta de credito existente antes de abrir la cuenta de ahorros. Guarda `vipCardId` y `vipCardNumber`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{vipCustomerId}}\",\n  \"creditType\": \"CREDIT_CARD\",\n  \"creditLimit\": 5000,\n  \"cardNumber\": \"4557-8800-0001-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('vipCardId', body.id);",
+                  "  pm.collectionVariables.set('vipCardNumber', body.cardNumber);",
+                  "  pm.test('Producto CREDIT_CARD', () => pm.expect(body.creditType).to.eql('CREDIT_CARD'));",
+                  "  pm.test('Saldo disponible inicial', () => pm.expect(Number(body.availableBalance)).to.eql(5000));",
+                  "  pm.test('Deuda inicial cero', () => pm.expect(Number(body.outstandingDebt)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.03 Crear cliente BUSINESS PYME",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Crea el cliente BUSINESS con perfil PYME. Guarda `pymeCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"BUSINESS\",\n  \"profile\": \"PYME\",\n  \"documentType\": \"RUC\",\n  \"documentNumber\": \"PYME-{{$timestamp}}-{{$randomInt}}\",\n  \"businessName\": \"Comercial Los Andes SAC\",\n  \"email\": \"contacto.pyme@bank.test\",\n  \"phone\": \"987100002\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('pymeCustomerId', body.id);",
+                  "  pm.test('Perfil PYME', () => pm.expect(body.profile).to.eql('PYME'));",
+                  "  pm.test('Tipo BUSINESS', () => pm.expect(body.customerType).to.eql('BUSINESS'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.04 Crear tarjeta de credito PYME",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Tarjeta obligatoria para abrir la cuenta CHECKING de una PYME. Guarda `pymeCardId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{pymeCustomerId}}\",\n  \"creditType\": \"CREDIT_CARD\",\n  \"creditLimit\": 8000,\n  \"cardNumber\": \"4557-8800-0002-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('pymeCardId', body.id);",
+                  "  pm.collectionVariables.set('pymeCardNumber', body.cardNumber);",
+                  "  pm.test('Producto CREDIT_CARD', () => pm.expect(body.creditType).to.eql('CREDIT_CARD'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.05 Crear credito BUSINESS PYME",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Credito empresarial para validar que una PYME puede tener productos activos distintos de la tarjeta. Guarda `pymeBusinessCreditId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{pymeCustomerId}}\",\n  \"creditType\": \"BUSINESS\",\n  \"creditLimit\": 20000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('pymeBusinessCreditId', body.id);",
+                  "  pm.test('Producto BUSINESS', () => pm.expect(body.creditType).to.eql('BUSINESS'));",
+                  "  pm.test('Limite 20000', () => pm.expect(Number(body.creditLimit)).to.eql(20000));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.06 Crear cliente PERSONAL estandar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente PERSONAL estandar usado como destino de transferencias y para la cuenta a plazo fijo. Guarda `personalCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"profile\": \"STANDARD\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"PER-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Diego\",\n  \"lastName\": \"Ramos\",\n  \"email\": \"diego.estandar@bank.test\",\n  \"phone\": \"987100003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('personalCustomerId', body.id);",
+                  "  pm.test('Perfil STANDARD', () => pm.expect(body.profile).to.eql('STANDARD'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.07 Crear cliente BUSINESS estandar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente BUSINESS estandar para comprobar que la regla de PYME no se aplica a todas las empresas. Guarda `businessCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"BUSINESS\",\n  \"profile\": \"STANDARD\",\n  \"documentType\": \"RUC\",\n  \"documentNumber\": \"BUS-{{$timestamp}}-{{$randomInt}}\",\n  \"businessName\": \"Servicios Generales EIRL\",\n  \"email\": \"contacto.estandar@bank.test\",\n  \"phone\": \"987100004\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('businessCustomerId', body.id);",
+                  "  pm.test('Perfil STANDARD', () => pm.expect(body.profile).to.eql('STANDARD'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.08 Crear cuenta SAVINGS VIP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta de ahorros VIP con limite de 50 movimientos para poder probar la comision desde el movimiento 21. Guarda `vipSavingsAccountId`, `vipSavingsAccountNumber` y `vipOpenedAt`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{vipCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 1000,\n  \"monthlyMovementLimit\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('vipSavingsAccountId', body.id);",
+                  "  pm.collectionVariables.set('vipSavingsAccountNumber', body.accountNumber);",
+                  "  pm.collectionVariables.set('vipOpenedAt', new Date(body.openedAt).toISOString());",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta SAVINGS', () => pm.expect(body.accountType).to.eql('SAVINGS'));",
+                  "  pm.test('Segmento VIP', () => pm.expect(body.customerSegment).to.eql('VIP'));",
+                  "  pm.test('Sin mantenimiento', () => pm.expect(Number(body.maintenanceFee)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.09 Crear cuenta CHECKING PYME",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta corriente PYME con titulares. Guarda `pymeCheckingAccountId` y `pymeOpenedAt`. La comision de transferencia se probara con el primer movimiento del mes, por eso debe quedar sin movimientos en el setup.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{pymeCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 1000,\n  \"maintenanceFee\": 0,\n  \"holders\": [\n    {\n      \"fullName\": \"Comercial Los Andes SAC\",\n      \"documentNumber\": \"20123456789\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('pymeCheckingAccountId', body.id);",
+                  "  pm.collectionVariables.set('pymeCheckingAccountNumber', body.accountNumber);",
+                  "  pm.collectionVariables.set('pymeOpenedAt', new Date(body.openedAt).toISOString());",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta CHECKING', () => pm.expect(body.accountType).to.eql('CHECKING'));",
+                  "  pm.test('Segmento PYME', () => pm.expect(body.customerSegment).to.eql('PYME'));",
+                  "  pm.test('Mantenimiento forzado a cero', () => pm.expect(Number(body.maintenanceFee)).to.eql(0));",
+                  "  pm.test('Tiene titulares', () => pm.expect(body.holders.length).to.be.at.least(1));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.10 Crear cuenta SAVINGS personal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta destino de las transferencias. Guarda `personalSavingsAccountId` y `personalOpenedAt`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{personalCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 500,\n  \"monthlyMovementLimit\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('personalSavingsAccountId', body.id);",
+                  "  pm.collectionVariables.set('personalSavingsAccountNumber', body.accountNumber);",
+                  "  pm.collectionVariables.set('personalOpenedAt', new Date(body.openedAt).toISOString());",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta SAVINGS', () => pm.expect(body.accountType).to.eql('SAVINGS'));",
+                  "  pm.test('Segmento STANDARD', () => pm.expect(body.customerSegment).to.eql('STANDARD'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.11 Crear cuenta FIXED_TERM personal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta a plazo fijo sin movimientos, usada en reportes para documentar que `averageDailyBalance` es `null` cuando el producto no tiene movimientos. Guarda `fixedTermAccountId` y `fixedTermOpenedAt`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{personalCustomerId}}\",\n  \"accountType\": \"FIXED_TERM\",\n  \"balance\": 300,\n  \"allowedDayOfMonth\": 15\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('fixedTermAccountId', body.id);",
+                  "  pm.collectionVariables.set('fixedTermAccountNumber', body.accountNumber);",
+                  "  pm.collectionVariables.set('fixedTermOpenedAt', new Date(body.openedAt).toISOString());",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta FIXED_TERM', () => pm.expect(body.accountType).to.eql('FIXED_TERM'));",
+                  "  pm.test('Dia permitido 15', () => pm.expect(Number(body.allowedDayOfMonth)).to.eql(15));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.12 Crear cliente VIP sin tarjeta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente VIP sin tarjeta de credito para el caso negativo de la carpeta 02. Guarda `vipNoCardCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"profile\": \"VIP\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"VIPNC-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Lucia\",\n  \"lastName\": \"Vega\",\n  \"email\": \"lucia.vip.nocard@bank.test\",\n  \"phone\": \"987100005\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('vipNoCardCustomerId', body.id);",
+                  "  pm.test('Perfil VIP', () => pm.expect(body.profile).to.eql('VIP'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.13 Crear cliente PYME sin tarjeta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente PYME sin tarjeta de credito para el caso negativo de la carpeta 03. Guarda `pymeNoCardCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"BUSINESS\",\n  \"profile\": \"PYME\",\n  \"documentType\": \"RUC\",\n  \"documentNumber\": \"PYMENC-{{$timestamp}}-{{$randomInt}}\",\n  \"businessName\": \"PYME Sin Tarjeta SAC\",\n  \"email\": \"pyme.nocard@bank.test\",\n  \"phone\": \"987100006\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('pymeNoCardCustomerId', body.id);",
+                  "  pm.test('Perfil PYME', () => pm.expect(body.profile).to.eql('PYME'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 Eureka + Gateway",
+      "description": "Verifica el registro en Eureka, la configuracion externalizada y el enrutamiento del Gateway por service-id.",
+      "item": [
+        {
+          "name": "01.01 Eureka: aplicaciones registradas",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{eurekaBase}}/eureka/apps",
+              "host": [
+                "{{eurekaBase}}"
+              ],
+              "path": [
+                "eureka",
+                "apps"
+              ]
+            },
+            "description": "Consulta el registro de Eureka. Deben aparecer los cuatro microservicios de negocio.\n\nRequiere Eureka (8761), Gateway y los servicios de negocio levantados."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const text = pm.response.text();",
+                  "['CUSTOMER-SERVICE', 'ACCOUNT-SERVICE', 'CREDIT-SERVICE', 'TRANSACTION-SERVICE'].forEach((name) => {",
+                  "  pm.test('Eureka registra ' + name, () => pm.expect(text).to.include(name));",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.02 Config Server: customer-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configBase}}/customer-service/default",
+              "host": [
+                "{{configBase}}"
+              ],
+              "path": [
+                "customer-service",
+                "default"
+              ]
+            },
+            "description": "Valida que el Config Server entrega la configuracion externalizada de `customer-service`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Nombre customer-service', () => pm.expect(body.name).to.eql('customer-service'));",
+                  "pm.test('Tiene propertySources', () => pm.expect(body.propertySources).to.be.an('array'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.03 Gateway -> customer-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayBase}}/customer-service/api/v1/customers",
+              "host": [
+                "{{gatewayBase}}"
+              ],
+              "path": [
+                "customer-service",
+                "api",
+                "v1",
+                "customers"
+              ]
+            },
+            "description": "Ruta del Gateway por discovery locator: `/{service-id}/**`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Respuesta es un arreglo', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.04 Gateway -> account-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayBase}}/account-service/api/v1/accounts",
+              "host": [
+                "{{gatewayBase}}"
+              ],
+              "path": [
+                "account-service",
+                "api",
+                "v1",
+                "accounts"
+              ]
+            },
+            "description": "Ruta del Gateway hacia cuentas."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Respuesta es un arreglo', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.05 Gateway -> credit-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayBase}}/credit-service/api/v1/credits",
+              "host": [
+                "{{gatewayBase}}"
+              ],
+              "path": [
+                "credit-service",
+                "api",
+                "v1",
+                "credits"
+              ]
+            },
+            "description": "Ruta del Gateway hacia creditos."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Respuesta es un arreglo', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.06 Gateway -> transaction-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayBase}}/transaction-service/api/v1/transactions",
+              "host": [
+                "{{gatewayBase}}"
+              ],
+              "path": [
+                "transaction-service",
+                "api",
+                "v1",
+                "transactions"
+              ]
+            },
+            "description": "Ruta del Gateway hacia transacciones."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Respuesta es un arreglo', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.07 Gateway: cuenta VIP por ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayBase}}/account-service/api/v1/accounts/{{vipSavingsAccountId}}",
+              "host": [
+                "{{gatewayBase}}"
+              ],
+              "path": [
+                "account-service",
+                "api",
+                "v1",
+                "accounts",
+                "{{vipSavingsAccountId}}"
+              ]
+            },
+            "description": "Comprueba que el Gateway propaga path variables y que la cuenta creada en el setup es visible."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Devuelve la cuenta VIP', () => pm.expect(body.id).to.eql(pm.collectionVariables.get('vipSavingsAccountId')));",
+                  "pm.test('Segmento VIP', () => pm.expect(body.customerSegment).to.eql('VIP'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.08 Gateway: ruta inexistente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayBase}}/servicio-inexistente/api/v1/ping",
+              "host": [
+                "{{gatewayBase}}"
+              ],
+              "path": [
+                "servicio-inexistente",
+                "api",
+                "v1",
+                "ping"
+              ]
+            },
+            "description": "El Gateway no debe resolver un service-id que no existe en Eureka."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('No responde 2xx', () => pm.expect(pm.response.code).to.be.oneOf([404, 503]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 VIP",
+      "description": "Reglas del perfil VIP: solo SAVINGS, tarjeta obligatoria, una sola cuenta de ahorros y minimo de saldo promedio en reportes.",
+      "item": [
+        {
+          "name": "02.01 VIP: rechaza CHECKING",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Un cliente VIP solo puede abrir cuentas SAVINGS. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{vipCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 100,\n  \"maintenanceFee\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.02 VIP: rechaza SAVINGS sin tarjeta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "VIP y PYME requieren una tarjeta de credito existente. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{vipNoCardCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 100,\n  \"monthlyMovementLimit\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.03 VIP: rechaza segunda SAVINGS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Un cliente PERSONAL solo puede tener una cuenta SAVINGS. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{vipCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 100,\n  \"monthlyMovementLimit\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.04 VIP: perfil del cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{customerBase}}/customers/{{vipCustomerId}}",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers",
+                "{{vipCustomerId}}"
+              ]
+            },
+            "description": "Confirma que el cliente conserva `profile: VIP`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Perfil VIP', () => pm.expect(body.profile).to.eql('VIP'));",
+                  "pm.test('Tipo PERSONAL', () => pm.expect(body.customerType).to.eql('PERSONAL'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.05 VIP: cuenta SAVINGS creada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{vipSavingsAccountId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{vipSavingsAccountId}}"
+              ]
+            },
+            "description": "Verifica segmento, tipo de cuenta, saldo inicial y ausencia de mantenimiento."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Cuenta SAVINGS', () => pm.expect(body.accountType).to.eql('SAVINGS'));",
+                  "pm.test('Segmento VIP', () => pm.expect(body.customerSegment).to.eql('VIP'));",
+                  "pm.test('Saldo inicial 1000', () => pm.expect(Number(body.balance)).to.eql(1000));",
+                  "pm.test('Sin mantenimiento', () => pm.expect(Number(body.maintenanceFee)).to.eql(0));",
+                  "pm.test('Limite de 50 movimientos', () => pm.expect(Number(body.monthlyMovementLimit)).to.eql(50));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.06 VIP: rechaza perfil VIP con tipo BUSINESS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "El dominio rechaza VIP con customerType BUSINESS. Debe devolver 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"BUSINESS\",\n  \"profile\": \"VIP\",\n  \"documentType\": \"RUC\",\n  \"documentNumber\": \"VIPBAD-{{$timestamp}}-{{$randomInt}}\",\n  \"businessName\": \"VIP Invalido SAC\",\n  \"email\": \"vip.invalido@bank.test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 PYME",
+      "description": "Reglas del perfil PYME: solo CHECKING, titulares obligatorios, tarjeta obligatoria y maintenanceFee forzado a cero.",
+      "item": [
+        {
+          "name": "03.01 PYME: rechaza SAVINGS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Una PYME solo puede abrir CHECKING. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{pymeCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 100,\n  \"monthlyMovementLimit\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.02 PYME: rechaza CHECKING sin titulares",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Las cuentas BUSINESS exigen al menos un titular. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{pymeCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 100,\n  \"maintenanceFee\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.03 BUSINESS estandar: rechaza SAVINGS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "La regla aplica a todo customerType BUSINESS, no solo a PYME. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{businessCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 100,\n  \"monthlyMovementLimit\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.04 PYME: rechaza CHECKING sin tarjeta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "PYME requiere tarjeta de credito existente. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{pymeNoCardCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 100,\n  \"maintenanceFee\": 0,\n  \"holders\": [\n    {\n      \"fullName\": \"PYME Sin Tarjeta SAC\",\n      \"documentNumber\": \"20999999999\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.05 PYME: maintenanceFee forzado a 0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Aunque se envie `maintenanceFee: 99`, el servicio fuerza 0 para PYME. Guarda `pymeFeeForcedAccountId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{pymeCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 200,\n  \"maintenanceFee\": 99,\n  \"holders\": [\n    {\n      \"fullName\": \"Comercial Los Andes SAC\",\n      \"documentNumber\": \"20123456789\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('pymeFeeForcedAccountId', body.id);",
+                  "  pm.collectionVariables.set('pymeFeeForcedAccountNumber', body.accountNumber);",
+                  "  pm.collectionVariables.set('pymeFeeForcedOpenedAt', new Date(body.openedAt).toISOString());",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Mantenimiento 0', () => pm.expect(Number(body.maintenanceFee)).to.eql(0));",
+                  "  pm.test('Segmento PYME', () => pm.expect(body.customerSegment).to.eql('PYME'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.06 BUSINESS estandar: CHECKING conserva fee",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Un BUSINESS estandar si conserva el mantenimiento enviado. Guarda `businessCheckingAccountId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{businessCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 200,\n  \"maintenanceFee\": 10,\n  \"holders\": [\n    {\n      \"fullName\": \"Servicios Generales EIRL\",\n      \"documentNumber\": \"20234567890\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('businessCheckingAccountId', body.id);",
+                  "  pm.collectionVariables.set('businessCheckingAccountNumber', body.accountNumber);",
+                  "  pm.collectionVariables.set('businessCheckingOpenedAt', new Date(body.openedAt).toISOString());",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Mantenimiento 10', () => pm.expect(Number(body.maintenanceFee)).to.eql(10));",
+                  "  pm.test('Segmento STANDARD', () => pm.expect(body.customerSegment).to.eql('STANDARD'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.07 PYME: cuenta CHECKING base",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{pymeCheckingAccountId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{pymeCheckingAccountId}}"
+              ]
+            },
+            "description": "Verifica la cuenta corriente PYME creada en el setup."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Cuenta CHECKING', () => pm.expect(body.accountType).to.eql('CHECKING'));",
+                  "pm.test('Segmento PYME', () => pm.expect(body.customerSegment).to.eql('PYME'));",
+                  "pm.test('Mantenimiento 0', () => pm.expect(Number(body.maintenanceFee)).to.eql(0));",
+                  "pm.test('Tiene titulares', () => pm.expect(body.holders.length).to.be.at.least(1));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.08 PYME: perfil del cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{customerBase}}/customers/{{pymeCustomerId}}",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers",
+                "{{pymeCustomerId}}"
+              ]
+            },
+            "description": "Confirma que el cliente conserva `profile: PYME`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Perfil PYME', () => pm.expect(body.profile).to.eql('PYME'));",
+                  "pm.test('Tipo BUSINESS', () => pm.expect(body.customerType).to.eql('BUSINESS'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 Comisiones",
+      "description": "20 movimientos gratuitos por mes y comision de 2.00 desde el movimiento 21. Se ejecutan 20 depositos explicitos y el 21.º con comision.",
+      "item": [
+        {
+          "name": "04.01 Deposito 01/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.02 Deposito 02/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.03 Deposito 03/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 3\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.04 Deposito 04/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 4\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.05 Deposito 05/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 5\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.06 Deposito 06/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 6\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.07 Deposito 07/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 7\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.08 Deposito 08/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 8\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.09 Deposito 09/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 9\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.10 Deposito 10/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 10\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.11 Deposito 11/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 11\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.12 Deposito 12/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 12\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.13 Deposito 13/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 13\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.14 Deposito 14/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 14\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.15 Deposito 15/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 15\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.16 Deposito 16/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 16\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.17 Deposito 17/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 17\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.18 Deposito 18/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 18\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.19 Deposito 19/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 19\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('lastDepositId', body.id);",
+                  "  pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.20 Deposito 20/20 - sin comision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito de 1.00. Los movimientos 1 a 20 del mes no pagan comision.\n\nLa cuenta VIP tiene limite de 50, por eso los 21 movimientos son validos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento gratuito 20\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('freeDeposit20Id', body.id);",
+                  "  pm.test('Movimiento 20 sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.21 Deposito 21 - comision 2.00",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "El movimiento 21 ya supera los 20 movimientos gratuitos del mes: debe registrar `commission: 2.00`.\n\nLa comision se calcula con el conteo previo al movimiento. Guarda `commissionDepositId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Movimiento 21 con comision\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('commissionDepositId', body.id);",
+                  "  pm.test('Comision 2.00', () => pm.expect(Number(body.commission)).to.eql(2));",
+                  "  pm.test('Tipo DEPOSIT', () => pm.expect(body.transactionType).to.eql('DEPOSIT'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.22 Verificar saldo VIP tras comision",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{vipSavingsAccountId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{vipSavingsAccountId}}"
+              ]
+            },
+            "description": "Saldo esperado: 1000 + 21 depositos de 1.00 - 2.00 de comision = 1019.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 1019.00', () => pm.expect(Number(body.balance)).to.eql(1019));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.23 Verificar 21 movimientos y una comision",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{vipSavingsAccountId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{vipSavingsAccountId}}"
+              ]
+            },
+            "description": "El producto debe tener exactamente 21 movimientos y solo el ultimo con comision de 2.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('21 movimientos', () => pm.expect(body.length).to.eql(21));",
+                  "pm.test('Una sola comision de 2.00', () => pm.expect(body.filter((item) => Number(item.commission) === 2).length).to.eql(1));",
+                  "pm.test('Hay comisiones registradas', () => pm.expect(body.some((item) => Number(item.commission) > 0)).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.24 Verificar comision del movimiento 21",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/{{commissionDepositId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "{{commissionDepositId}}"
+              ]
+            },
+            "description": "Consulta el movimiento 21 por su ID y confirma la comision de 2.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Comision 2.00', () => pm.expect(Number(body.commission)).to.eql(2));",
+                  "pm.test('Monto 1.00', () => pm.expect(Number(body.amount)).to.eql(1));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 Transferencias",
+      "description": "Transferencias entre cuentas, comision sobre la cuenta origen, movimientos vinculados y casos negativos.",
+      "item": [
+        {
+          "name": "05.01 Transferencia PYME -> personal (sin comision)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/transfer",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "transfer"
+              ]
+            },
+            "description": "La cuenta PYME no tiene movimientos en el mes, por lo que esta transferencia es el movimiento 1 y no paga comision.\n\nGuarda `pymeTransferId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{pymeCheckingAccountId}}\",\n  \"destinationAccountId\": \"{{personalSavingsAccountId}}\",\n  \"amount\": 5,\n  \"description\": \"Transferencia PYME sin comision\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Sin comision', () => pm.expect(Number(body.commission)).to.eql(0));",
+                  "pm.test('Debito TRANSFER_OUT', () => pm.expect(body.debit.transactionType).to.eql('TRANSFER_OUT'));",
+                  "pm.test('Credito TRANSFER_IN', () => pm.expect(body.credit.transactionType).to.eql('TRANSFER_IN'));",
+                  "pm.test('Mismo transferId', () => pm.expect(body.debit.transferId).to.eql(body.credit.transferId));",
+                  "pm.collectionVariables.set('pymeTransferId', body.transferId);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.02 Transferencia VIP -> personal (con comision)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/transfer",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "transfer"
+              ]
+            },
+            "description": "La cuenta VIP ya tiene 21 movimientos por la carpeta 04, por lo que esta transferencia paga 2.00 de comision.\n\nGuarda `vipTransferId` y `vipTransferDebitId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{vipSavingsAccountId}}\",\n  \"destinationAccountId\": \"{{personalSavingsAccountId}}\",\n  \"amount\": 10,\n  \"description\": \"Transferencia VIP con comision\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Comision 2.00', () => pm.expect(Number(body.commission)).to.eql(2));",
+                  "pm.test('Debito TRANSFER_OUT', () => pm.expect(body.debit.transactionType).to.eql('TRANSFER_OUT'));",
+                  "pm.test('Credito TRANSFER_IN', () => pm.expect(body.credit.transactionType).to.eql('TRANSFER_IN'));",
+                  "pm.test('Mismo transferId', () => pm.expect(body.debit.transferId).to.eql(body.credit.transferId));",
+                  "pm.collectionVariables.set('vipTransferId', body.transferId);",
+                  "pm.collectionVariables.set('vipTransferDebitId', body.debit.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.03 Verificar saldo VIP tras transferencia",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{vipSavingsAccountId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{vipSavingsAccountId}}"
+              ]
+            },
+            "description": "Saldo esperado: 1019.00 - 10.00 - 2.00 = 1007.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 1007.00', () => pm.expect(Number(body.balance)).to.eql(1007));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.04 Verificar saldo personal tras transferencias",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{personalSavingsAccountId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{personalSavingsAccountId}}"
+              ]
+            },
+            "description": "Saldo esperado: 500.00 + 5.00 + 10.00 = 515.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 515.00', () => pm.expect(Number(body.balance)).to.eql(515));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.05 Verificar saldo PYME tras transferencia",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{pymeCheckingAccountId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{pymeCheckingAccountId}}"
+              ]
+            },
+            "description": "Saldo esperado: 1000.00 - 5.00 = 995.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 995.00', () => pm.expect(Number(body.balance)).to.eql(995));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.06 Rechaza transferencia a la misma cuenta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/transfer",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "transfer"
+              ]
+            },
+            "description": "Origen y destino deben ser diferentes. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{personalSavingsAccountId}}\",\n  \"destinationAccountId\": \"{{personalSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Transferencia invalida\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de cuentas distintas', () => pm.expect(body.error).to.include('different account identifiers'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.07 Rechaza transferencia por fondos insuficientes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/transfer",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "transfer"
+              ]
+            },
+            "description": "El monto supera el saldo de la cuenta origen. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{personalSavingsAccountId}}\",\n  \"destinationAccountId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 999999,\n  \"description\": \"Transferencia sin fondos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de fondos', () => pm.expect(body.error).to.include('Insufficient'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.08 Rechaza transferencia a cuenta inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/transfer",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "transfer"
+              ]
+            },
+            "description": "El Account Service responde 404 y transacciones lo propaga. Debe devolver 404.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{personalSavingsAccountId}}\",\n  \"destinationAccountId\": \"cuenta-inexistente-123\",\n  \"amount\": 1,\n  \"description\": \"Transferencia a cuenta inexistente\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "const body = pm.response.json();",
+                  "pm.test('Mensaje de error', () => pm.expect(body.error).to.be.a('string'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.09 Rechaza edicion de un movimiento de transferencia",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/{{vipTransferDebitId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "{{vipTransferDebitId}}"
+              ]
+            },
+            "description": "Los movimientos TRANSFER_IN/TRANSFER_OUT no se pueden editar de forma independiente. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 99\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de transferencia', () => pm.expect(body.error).to.include('Transfer'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.10 Rechaza borrado de un movimiento de transferencia",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/{{vipTransferDebitId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "{{vipTransferDebitId}}"
+              ]
+            },
+            "description": "Los movimientos de transferencia tampoco se pueden borrar de forma independiente. Debe devolver 422."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de transferencia', () => pm.expect(body.error).to.include('Transfer'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.11 Historial de la cuenta personal",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{personalSavingsAccountId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{personalSavingsAccountId}}"
+              ]
+            },
+            "description": "La cuenta personal debe tener exactamente dos TRANSFER_IN (5.00 y 10.00)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Dos movimientos', () => pm.expect(body.length).to.eql(2));",
+                  "pm.test('Ambos son TRANSFER_IN', () => pm.expect(body.every((item) => item.transactionType === 'TRANSFER_IN')).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 Reportes",
+      "description": "Reportes por producto y rango de fechas, saldo promedio, minimo VIP, movimientos recientes de tarjetas y caso sin movimientos.",
+      "item": [
+        {
+          "name": "06.01 Reporte VIP",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{vipSavingsAccountId}}/report?from={{vipOpenedAt}}&until={{reportUntil}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{vipSavingsAccountId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{vipOpenedAt}}"
+                },
+                {
+                  "key": "until",
+                  "value": "{{reportUntil}}"
+                }
+              ]
+            },
+            "description": "Usa `openedAt` como `from` y manana como `until`.\n\nComo la cuenta es VIP, el reporte debe incluir `minimumAverageDailyBalance: 500.00` y `meetsVipAverageBalance: true`. El saldo promedio ronda los 1000, por encima del minimo."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"reportUntil\", new Date(Date.now() + 86400000).toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Producto correcto', () => pm.expect(body.productId).to.eql(pm.collectionVariables.get('vipSavingsAccountId')));",
+                  "pm.test('Minimo VIP 500', () => pm.expect(Number(body.minimumAverageDailyBalance)).to.eql(500));",
+                  "pm.test('Cumple promedio VIP', () => pm.expect(body.meetsVipAverageBalance).to.be.true);",
+                  "pm.test('Promedio calculado', () => pm.expect(body.averageDailyBalance).to.be.a('number'));",
+                  "pm.test('Comisiones del periodo', () => pm.expect(Number(body.totalCommissions)).to.be.at.least(2));",
+                  "pm.test('Incluye depositos y transferencia', () => pm.expect(body.transactions.length).to.be.at.least(22));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.02 Reporte PYME",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{pymeCheckingAccountId}}/report?from={{pymeOpenedAt}}&until={{reportUntil}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{pymeCheckingAccountId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{pymeOpenedAt}}"
+                },
+                {
+                  "key": "until",
+                  "value": "{{reportUntil}}"
+                }
+              ]
+            },
+            "description": "Una cuenta PYME no tiene minimo de saldo promedio. Los campos VIP deben ser `null`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"reportUntil\", new Date(Date.now() + 86400000).toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Sin minimo VIP', () => pm.expect(body.minimumAverageDailyBalance).to.be.null);",
+                  "pm.test('Sin flag VIP', () => pm.expect(body.meetsVipAverageBalance).to.be.null);",
+                  "pm.test('Promedio calculado', () => pm.expect(body.averageDailyBalance).to.be.a('number'));",
+                  "pm.test('Un debito de 5.00', () => pm.expect(Number(body.totalDebits)).to.be.at.least(5));",
+                  "pm.test('Transferencia PYME sin comision', () => pm.expect(Number(body.totalCommissions)).to.eql(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.03 Reporte cuenta personal",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{personalSavingsAccountId}}/report?from={{personalOpenedAt}}&until={{reportUntil}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{personalSavingsAccountId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{personalOpenedAt}}"
+                },
+                {
+                  "key": "until",
+                  "value": "{{reportUntil}}"
+                }
+              ]
+            },
+            "description": "La cuenta personal recibio dos transferencias. El reporte debe sumar 15.00 en creditos y no tener minimo VIP."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"reportUntil\", new Date(Date.now() + 86400000).toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Creditos por transferencias', () => pm.expect(Number(body.totalCredits)).to.be.at.least(15));",
+                  "pm.test('Sin debitos', () => pm.expect(Number(body.totalDebits)).to.eql(0));",
+                  "pm.test('Promedio calculado', () => pm.expect(body.averageDailyBalance).to.be.a('number'));",
+                  "pm.test('Sin minimo VIP', () => pm.expect(body.minimumAverageDailyBalance).to.be.null);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.04 Reporte sin movimientos (FIXED_TERM)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{fixedTermAccountId}}/report?from={{fixedTermOpenedAt}}&until={{reportUntil}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{fixedTermAccountId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{fixedTermOpenedAt}}"
+                },
+                {
+                  "key": "until",
+                  "value": "{{reportUntil}}"
+                }
+              ]
+            },
+            "description": "Hallazgo documentado: si el producto no tiene ningun movimiento, el servicio no puede inferir que es una cuenta y devuelve `averageDailyBalance: null`.\n\nDebe devolver 200 con la lista vacia."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"reportUntil\", new Date(Date.now() + 86400000).toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Sin movimientos', () => pm.expect(body.transactions.length).to.eql(0));",
+                  "pm.test('Promedio null sin movimientos', () => pm.expect(body.averageDailyBalance).to.be.null);",
+                  "pm.test('Sin minimo VIP', () => pm.expect(body.minimumAverageDailyBalance).to.be.null);",
+                  "pm.test('Sin flag VIP', () => pm.expect(body.meetsVipAverageBalance).to.be.null);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.05 Consumo con tarjeta VIP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/card-consumption",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "card-consumption"
+              ]
+            },
+            "description": "Genera deuda en la tarjeta para probar movimientos recientes y reporte de credito. Guarda `cardConsumptionId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipCardId}}\",\n  \"amount\": 25,\n  \"description\": \"Consumo tarjeta VIP\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('cardConsumptionId', body.id);",
+                  "  pm.test('Tipo CARD_CONSUMPTION', () => pm.expect(body.transactionType).to.eql('CARD_CONSUMPTION'));",
+                  "  pm.test('Categoria CREDIT', () => pm.expect(body.productCategory).to.eql('CREDIT'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.06 Pago de tarjeta VIP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/credit-payment",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "credit-payment"
+              ]
+            },
+            "description": "Paga parte de la deuda. El monto no puede superar la deuda (25.00). Guarda `cardPaymentId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipCardId}}\",\n  \"amount\": 10,\n  \"description\": \"Pago tarjeta VIP\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('cardPaymentId', body.id);",
+                  "  pm.test('Tipo CREDIT_PAYMENT', () => pm.expect(body.transactionType).to.eql('CREDIT_PAYMENT'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.07 Recientes tarjeta de credito",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/cards/credit/{{vipCardId}}/recent",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "cards",
+                "credit",
+                "{{vipCardId}}",
+                "recent"
+              ]
+            },
+            "description": "Devuelve los ultimos 10 movimientos de la tarjeta. Debe incluir el consumo y el pago."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Al menos dos movimientos', () => pm.expect(body.length).to.be.at.least(2));",
+                  "pm.test('Incluye CARD_CONSUMPTION', () => pm.expect(body.some((item) => item.transactionType === 'CARD_CONSUMPTION')).to.be.true);",
+                  "pm.test('Incluye CREDIT_PAYMENT', () => pm.expect(body.some((item) => item.transactionType === 'CREDIT_PAYMENT')).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.08 Reporte tarjeta de credito",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{vipCardId}}/report?from={{cardReportFrom}}&until={{reportUntil}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{vipCardId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{cardReportFrom}}"
+                },
+                {
+                  "key": "until",
+                  "value": "{{reportUntil}}"
+                }
+              ]
+            },
+            "description": "Reporte de un producto CREDIT. No aplica saldo promedio de cuenta, por eso los campos de saldo son `null`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"reportUntil\", new Date(Date.now() + 86400000).toISOString());",
+                  "pm.collectionVariables.set(\"cardReportFrom\", new Date(Date.now() - 3600000).toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Promedio null en tarjeta', () => pm.expect(body.averageDailyBalance).to.be.null);",
+                  "pm.test('Sin minimo VIP', () => pm.expect(body.minimumAverageDailyBalance).to.be.null);",
+                  "pm.test('Sin flag VIP', () => pm.expect(body.meetsVipAverageBalance).to.be.null);",
+                  "pm.test('Creditos del periodo', () => pm.expect(Number(body.totalCredits)).to.be.at.least(10));",
+                  "pm.test('Debitos del periodo', () => pm.expect(Number(body.totalDebits)).to.be.at.least(25));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.09 Recientes tarjeta de debito (cuenta personal)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/cards/debit/{{personalSavingsAccountId}}/recent",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "cards",
+                "debit",
+                "{{personalSavingsAccountId}}",
+                "recent"
+              ]
+            },
+            "description": "Los ultimos movimientos de la cuenta personal deben incluir las dos transferencias recibidas."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Al menos dos movimientos', () => pm.expect(body.length).to.be.at.least(2));",
+                  "pm.test('Incluye TRANSFER_IN', () => pm.expect(body.some((item) => item.transactionType === 'TRANSFER_IN')).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.10 Todos los movimientos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions"
+              ]
+            },
+            "description": "Listado global de movimientos. Debe ser un arreglo no vacio."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Arreglo no vacio', () => pm.expect(body.length).to.be.greaterThan(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.11 Reporte con rango invalido",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{vipSavingsAccountId}}/report?from={{reportUntil}}&until={{vipOpenedAt}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{vipSavingsAccountId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{reportUntil}}"
+                },
+                {
+                  "key": "until",
+                  "value": "{{vipOpenedAt}}"
+                }
+              ]
+            },
+            "description": "`from` debe ser anterior a `until`. Debe devolver 422 con `{ \"error\": ... }`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"reportUntil\", new Date(Date.now() + 86400000).toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de rango', () => pm.expect(body.error).to.include('date interval'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 Resiliencia",
+      "description": "Pruebas manuales de timeouts, circuit breaker y recuperacion. Con runResilience=false se omiten todas para que la suite normal quede verde.",
+      "item": [
+        {
+          "name": "07.01 account-service caido: deposito 503",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "**Manual:** deten `account-service`, deja `transaction-service` arriba y cambia `runResilience=true` en el environment.\n\nEl circuit breaker y el timeout de 2 s deben transformar la falla en HTTP 503 con `{ \"error\": \"A required banking service is unavailable\" }`.\n\nSi `runResilience` es `false`, el request se omite y la suite normal queda verde.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Prueba de resiliencia account-service\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "if (pm.environment.get('runResilience') !== 'true') {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 503', () => pm.response.to.have.status(503));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error controlado', () => pm.expect(body.error).to.include('unavailable'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.02 account-service caido: segundo intento 503",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Repite la llamada con `account-service` detenido. Sirve para acumular fallos y observar la apertura del circuit breaker.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Prueba de resiliencia account-service 2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "if (pm.environment.get('runResilience') !== 'true') {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 503', () => pm.response.to.have.status(503));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error controlado', () => pm.expect(body.error).to.include('unavailable'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.03 account-service caido: tercer intento 503",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Tercer intento. Aunque el circuit breaker este abierto, la respuesta sigue siendo 503 controlada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipSavingsAccountId}}\",\n  \"amount\": 1,\n  \"description\": \"Prueba de resiliencia account-service 3\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "if (pm.environment.get('runResilience') !== 'true') {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 503', () => pm.response.to.have.status(503));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error controlado', () => pm.expect(body.error).to.include('unavailable'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.04 credit-service caido: consumo 503",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/card-consumption",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "card-consumption"
+              ]
+            },
+            "description": "**Manual:** reinicia `account-service`, deten `credit-service` y ejecuta este request con `runResilience=true`.\n\nEl consumo de tarjeta depende de `credit-service`; la falla debe responder 503.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{vipCardId}}\",\n  \"amount\": 1,\n  \"description\": \"Prueba de resiliencia credit-service\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "if (pm.environment.get('runResilience') !== 'true') {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 503', () => pm.response.to.have.status(503));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error controlado', () => pm.expect(body.error).to.include('unavailable'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.05 customer-service caido: credito 503",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "**Manual:** reinicia `credit-service`, deten `customer-service` y ejecuta este request con `runResilience=true`.\n\n`credit-service` valida el cliente contra `customer-service`; la falla debe responder 503.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{vipCustomerId}}\",\n  \"creditType\": \"CREDIT_CARD\",\n  \"creditLimit\": 1000,\n  \"cardNumber\": \"4557-0000-0000-9999\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "if (pm.environment.get('runResilience') !== 'true') {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 503', () => pm.response.to.have.status(503));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.06 Recuperacion: Gateway -> customer-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayBase}}/customer-service/api/v1/customers",
+              "host": [
+                "{{gatewayBase}}"
+              ],
+              "path": [
+                "customer-service",
+                "api",
+                "v1",
+                "customers"
+              ]
+            },
+            "description": "**Manual:** reinicia todos los servicios y ejecuta este request con `runResilience=true`.\n\nConfirma que el Gateway vuelve a enrutar correctamente."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "if (pm.environment.get('runResilience') !== 'true') {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Respuesta es un arreglo', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.07 Recuperacion: Eureka registra servicios",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{eurekaBase}}/eureka/apps",
+              "host": [
+                "{{eurekaBase}}"
+              ],
+              "path": [
+                "eureka",
+                "apps"
+              ]
+            },
+            "description": "**Manual:** con todos los servicios reiniciados, confirma que Eureka vuelve a registrar los microservicios."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "if (pm.environment.get('runResilience') !== 'true') {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const text = pm.response.text();",
+                  "pm.test('Registra customer-service', () => pm.expect(text).to.include('CUSTOMER-SERVICE'));",
+                  "pm.test('Registra account-service', () => pm.expect(text).to.include('ACCOUNT-SERVICE'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "vipCustomerId",
+      "value": ""
+    },
+    {
+      "key": "vipCardId",
+      "value": ""
+    },
+    {
+      "key": "vipCardNumber",
+      "value": ""
+    },
+    {
+      "key": "pymeCustomerId",
+      "value": ""
+    },
+    {
+      "key": "pymeCardId",
+      "value": ""
+    },
+    {
+      "key": "pymeCardNumber",
+      "value": ""
+    },
+    {
+      "key": "pymeBusinessCreditId",
+      "value": ""
+    },
+    {
+      "key": "personalCustomerId",
+      "value": ""
+    },
+    {
+      "key": "businessCustomerId",
+      "value": ""
+    },
+    {
+      "key": "vipSavingsAccountId",
+      "value": ""
+    },
+    {
+      "key": "vipSavingsAccountNumber",
+      "value": ""
+    },
+    {
+      "key": "vipOpenedAt",
+      "value": ""
+    },
+    {
+      "key": "pymeCheckingAccountId",
+      "value": ""
+    },
+    {
+      "key": "pymeCheckingAccountNumber",
+      "value": ""
+    },
+    {
+      "key": "pymeOpenedAt",
+      "value": ""
+    },
+    {
+      "key": "personalSavingsAccountId",
+      "value": ""
+    },
+    {
+      "key": "personalSavingsAccountNumber",
+      "value": ""
+    },
+    {
+      "key": "personalOpenedAt",
+      "value": ""
+    },
+    {
+      "key": "fixedTermAccountId",
+      "value": ""
+    },
+    {
+      "key": "fixedTermAccountNumber",
+      "value": ""
+    },
+    {
+      "key": "fixedTermOpenedAt",
+      "value": ""
+    },
+    {
+      "key": "vipNoCardCustomerId",
+      "value": ""
+    },
+    {
+      "key": "pymeNoCardCustomerId",
+      "value": ""
+    },
+    {
+      "key": "pymeFeeForcedAccountId",
+      "value": ""
+    },
+    {
+      "key": "pymeFeeForcedAccountNumber",
+      "value": ""
+    },
+    {
+      "key": "pymeFeeForcedOpenedAt",
+      "value": ""
+    },
+    {
+      "key": "businessCheckingAccountId",
+      "value": ""
+    },
+    {
+      "key": "businessCheckingAccountNumber",
+      "value": ""
+    },
+    {
+      "key": "businessCheckingOpenedAt",
+      "value": ""
+    },
+    {
+      "key": "lastDepositId",
+      "value": ""
+    },
+    {
+      "key": "freeDeposit20Id",
+      "value": ""
+    },
+    {
+      "key": "commissionDepositId",
+      "value": ""
+    },
+    {
+      "key": "pymeTransferId",
+      "value": ""
+    },
+    {
+      "key": "vipTransferId",
+      "value": ""
+    },
+    {
+      "key": "vipTransferDebitId",
+      "value": ""
+    },
+    {
+      "key": "cardConsumptionId",
+      "value": ""
+    },
+    {
+      "key": "cardPaymentId",
+      "value": ""
+    },
+    {
+      "key": "reportUntil",
+      "value": ""
+    },
+    {
+      "key": "cardReportFrom",
+      "value": ""
+    }
+  ]
+}

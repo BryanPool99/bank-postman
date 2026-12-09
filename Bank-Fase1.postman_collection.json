@@ -1,0 +1,4108 @@
+{
+  "info": {
+    "_postman_id": "eb51a6f6-b0d1-42ee-9f3a-8249b6fb86ad",
+    "name": "Bank - Fase 1",
+    "description": "# Bank - Fase 1\n\nColeccion enfocada en la **Parte I** del proyecto bancario: CRUD de clientes, cuentas, creditos y tarjetas; depositos, retiros, pagos y consumos; historial de movimientos; y la infraestructura de Fase 1.\n\n## Requisitos\n\n- Importar tambien `Bank-Fase1.postman_environment.json` y seleccionarlo.\n- Tener arriba MongoDB local, Config Server (8888) y los cuatro microservicios en sus puertos (8081-8084).\n- Arrancar `bank-config-server` con `CONFIG_GIT_LABEL=phase1-completed`, para que sirva las URLs locales y no las de Docker.\n- Usar las ramas `phase1-completed` de customer-service, account-service, credit-service, transaction-service y bank-config-repo.\n- Ejecutar primero la carpeta **00 Setup**: guarda todos los IDs en variables de coleccion.\n\n> Eureka (8761) y API Gateway (8080) pertenecen a la **Fase 2** y no se prueban en esta coleccion.\n\n## Orden\n\n1. `00 Setup`\n2. `01 Clientes`\n3. `02 Cuentas`\n4. `03 Creditos y tarjetas`\n5. `04 Depositos`\n6. `05 Retiros`\n7. `06 Creditos: pagos y consumos`\n8. `07 Historial y movimientos`\n9. `08 Config Server y salud`\n\n## Notas\n\n- Los documentos son dinamicos para poder re-ejecutar la coleccion sin chocar con el indice unico de `documentNumber`.\n- Las cuentas a plazo fijo calculan su dia permitido en un pre-request script.\n- Los IDs temporales se guardan en variables de coleccion y se reemplazan en cada ejecucion.\n- Esta coleccion **no** cubre la fase 2: no incluye VIP/PYME, comisiones, transferencias, reportes, Eureka, Gateway ni pruebas de resiliencia.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 Setup",
+      "description": "Ejecutar primero. Crea clientes, cuentas y creditos base, y guarda todos los IDs en variables de coleccion.",
+      "item": [
+        {
+          "name": "00.01 Crear cliente PERSONAL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente PERSONAL principal. Guarda `personalCustomerId`.\n\nEl documento usa variables dinamicas para poder re-ejecutar la coleccion sin chocar con el indice unico de `documentNumber`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"PER-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Ana\",\n  \"lastName\": \"Torres\",\n  \"email\": \"ana.torres@bank.test\",\n  \"phone\": \"987100001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('personalCustomerId', body.id);",
+                  "  pm.test('Tipo PERSONAL', () => pm.expect(body.customerType).to.eql('PERSONAL'));",
+                  "  pm.test('Documento DNI', () => pm.expect(body.documentType).to.eql('DNI'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.02 Crear cliente BUSINESS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente BUSINESS principal. Guarda `businessCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"BUSINESS\",\n  \"documentType\": \"RUC\",\n  \"documentNumber\": \"EMP-{{$timestamp}}-{{$randomInt}}\",\n  \"businessName\": \"Comercial Andina SAC\",\n  \"email\": \"contacto.andina@bank.test\",\n  \"phone\": \"987100002\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('businessCustomerId', body.id);",
+                  "  pm.test('Tipo BUSINESS', () => pm.expect(body.customerType).to.eql('BUSINESS'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.03 Crear cliente PERSONAL para CRUD",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente PERSONAL destinado a operaciones destructivas (PATCH y DELETE). Guarda `crudCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"CRUD-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Luis\",\n  \"lastName\": \"Paredes\",\n  \"email\": \"luis.paredes@bank.test\",\n  \"phone\": \"987100003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('crudCustomerId', body.id);",
+                  "  pm.test('Tipo PERSONAL', () => pm.expect(body.customerType).to.eql('PERSONAL'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.04 Crear cuenta SAVINGS personal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta de ahorros principal con limite de 10 movimientos mensuales. Guarda `personalSavingsId` y `personalSavingsNumber`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{personalCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 1000,\n  \"monthlyMovementLimit\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('personalSavingsId', body.id);",
+                  "  pm.collectionVariables.set('personalSavingsNumber', body.accountNumber);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta SAVINGS', () => pm.expect(body.accountType).to.eql('SAVINGS'));",
+                  "  pm.test('Sin mantenimiento', () => pm.expect(Number(body.maintenanceFee)).to.eql(0));",
+                  "  pm.test('Limite 10', () => pm.expect(Number(body.monthlyMovementLimit)).to.eql(10));",
+                  "  pm.test('Saldo inicial 1000', () => pm.expect(Number(body.balance)).to.eql(1000));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.05 Crear cuenta CHECKING BUSINESS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta corriente empresarial con titulares y mantenimiento. Guarda `businessCheckingId` y `businessCheckingNumber`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{businessCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 2000,\n  \"maintenanceFee\": 15,\n  \"holders\": [\n    {\n      \"fullName\": \"Comercial Andina SAC\",\n      \"documentNumber\": \"20111111111\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('businessCheckingId', body.id);",
+                  "  pm.collectionVariables.set('businessCheckingNumber', body.accountNumber);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta CHECKING', () => pm.expect(body.accountType).to.eql('CHECKING'));",
+                  "  pm.test('Mantenimiento 15', () => pm.expect(Number(body.maintenanceFee)).to.eql(15));",
+                  "  pm.test('Tiene titulares', () => pm.expect(body.holders.length).to.be.at.least(1));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.06 Crear FIXED_TERM con dia permitido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta a plazo fijo configurada con el dia actual, para que el primer movimiento del mes sea aceptado. Guarda `fixedTermAllowedId`.\n\nEl dia se calcula en un pre-request script.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{personalCustomerId}}\",\n  \"accountType\": \"FIXED_TERM\",\n  \"balance\": 500,\n  \"allowedDayOfMonth\": {{todayDay}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set(\"todayDay\", String(new Date().getDate()));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('fixedTermAllowedId', body.id);",
+                  "  pm.collectionVariables.set('fixedTermAllowedNumber', body.accountNumber);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta FIXED_TERM', () => pm.expect(body.accountType).to.eql('FIXED_TERM'));",
+                  "  pm.test('Dia permitido igual al actual', () => pm.expect(String(body.allowedDayOfMonth)).to.eql(pm.collectionVariables.get('todayDay')));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.07 Crear FIXED_TERM con dia no permitido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta a plazo fijo configurada con un dia distinto al actual, para probar el rechazo de movimientos. Guarda `fixedTermWrongDayId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{personalCustomerId}}\",\n  \"accountType\": \"FIXED_TERM\",\n  \"balance\": 500,\n  \"allowedDayOfMonth\": {{tomorrowDay}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const d = new Date();",
+                  "pm.collectionVariables.set(\"tomorrowDay\", String((d.getDate() % 31) + 1));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('fixedTermWrongDayId', body.id);",
+                  "  pm.collectionVariables.set('fixedTermWrongDayNumber', body.accountNumber);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta FIXED_TERM', () => pm.expect(body.accountType).to.eql('FIXED_TERM'));",
+                  "  pm.test('Dia distinto al actual', () => pm.expect(String(body.allowedDayOfMonth)).to.not.eql(pm.collectionVariables.get('todayDay')));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.08 Crear cuenta SAVINGS para CRUD",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta de ahorros para probar PATCH, DELETE y la edicion/borrado de movimientos. Guarda `crudSavingsId` y `crudSavingsNumber`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{crudCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 300,\n  \"monthlyMovementLimit\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('crudSavingsId', body.id);",
+                  "  pm.collectionVariables.set('crudSavingsNumber', body.accountNumber);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta SAVINGS', () => pm.expect(body.accountType).to.eql('SAVINGS'));",
+                  "  pm.test('Saldo inicial 300', () => pm.expect(Number(body.balance)).to.eql(300));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.09 Crear credito PERSONAL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Credito personal principal. `availableBalance` toma el limite y `outstandingDebt` inicia en cero. Guarda `personalCreditId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{personalCustomerId}}\",\n  \"creditType\": \"PERSONAL\",\n  \"creditLimit\": 5000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('personalCreditId', body.id);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Credito PERSONAL', () => pm.expect(body.creditType).to.eql('PERSONAL'));",
+                  "  pm.test('Disponible 5000', () => pm.expect(Number(body.availableBalance)).to.eql(5000));",
+                  "  pm.test('Deuda 0', () => pm.expect(Number(body.outstandingDebt)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.10 Crear tarjeta de credito",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Tarjeta de credito principal. Guarda `creditCardId` y `creditCardNumber`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{personalCustomerId}}\",\n  \"creditType\": \"CREDIT_CARD\",\n  \"creditLimit\": 3000,\n  \"cardNumber\": \"4557-1111-2222-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('creditCardId', body.id);",
+                  "  pm.collectionVariables.set('creditCardNumber', body.cardNumber);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Producto CREDIT_CARD', () => pm.expect(body.creditType).to.eql('CREDIT_CARD'));",
+                  "  pm.test('Disponible 3000', () => pm.expect(Number(body.availableBalance)).to.eql(3000));",
+                  "  pm.test('Tiene numero de tarjeta', () => pm.expect(body.cardNumber).to.be.a('string'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.11 Crear credito BUSINESS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Credito empresarial principal. Guarda `businessCreditId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{businessCustomerId}}\",\n  \"creditType\": \"BUSINESS\",\n  \"creditLimit\": 20000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('businessCreditId', body.id);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Credito BUSINESS', () => pm.expect(body.creditType).to.eql('BUSINESS'));",
+                  "  pm.test('Disponible 20000', () => pm.expect(Number(body.availableBalance)).to.eql(20000));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "00.12 Crear tarjeta de credito para CRUD",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Tarjeta destinada a PATCH y DELETE. Guarda `crudCardId`.\n\nNota: tras el PATCH, `availableBalance + outstandingDebt` debe seguir siendo menor o igual al limite.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{crudCustomerId}}\",\n  \"creditType\": \"CREDIT_CARD\",\n  \"creditLimit\": 800,\n  \"cardNumber\": \"4557-3333-4444-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('crudCardId', body.id);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Producto CREDIT_CARD', () => pm.expect(body.creditType).to.eql('CREDIT_CARD'));",
+                  "  pm.test('Limite 800', () => pm.expect(Number(body.creditLimit)).to.eql(800));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 Clientes",
+      "description": "CRUD completo de clientes PERSONAL y BUSINESS, incluyendo el rechazo de documentos duplicados.",
+      "item": [
+        {
+          "name": "01.01 Crear cliente temporal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente temporal para recorrer el CRUD completo. Guarda `tempCustomerId` y `tempCustomerDocument`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"TMP-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Carla\",\n  \"lastName\": \"Mendoza\",\n  \"email\": \"carla.mendoza@bank.test\",\n  \"phone\": \"987200001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('tempCustomerId', body.id);",
+                  "  pm.collectionVariables.set('tempCustomerDocument', body.documentNumber);",
+                  "  pm.test('Tipo PERSONAL', () => pm.expect(body.customerType).to.eql('PERSONAL'));",
+                  "  pm.test('Documento guardado', () => pm.expect(body.documentNumber).to.be.a('string'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.02 Crear cliente BUSINESS temporal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente empresarial temporal para validar el alta de ambos tipos. Guarda `tempBusinessId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"BUSINESS\",\n  \"documentType\": \"RUC\",\n  \"documentNumber\": \"TMPB-{{$timestamp}}-{{$randomInt}}\",\n  \"businessName\": \"Temporal Business SAC\",\n  \"email\": \"temporal.business@bank.test\",\n  \"phone\": \"987200002\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('tempBusinessId', body.id);",
+                  "  pm.test('Tipo BUSINESS', () => pm.expect(body.customerType).to.eql('BUSINESS'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.03 Listar clientes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Devuelve todos los clientes registrados. Debe incluir el cliente temporal recien creado."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Respuesta es un arreglo', () => pm.expect(body).to.be.an('array'));",
+                  "pm.test('Incluye el cliente temporal', () => pm.expect(body.some((item) => item.id === pm.collectionVariables.get('tempCustomerId'))).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.04 Obtener cliente por ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{customerBase}}/customers/{{tempCustomerId}}",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers",
+                "{{tempCustomerId}}"
+              ]
+            },
+            "description": "Consulta el cliente temporal por su identificador."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('ID correcto', () => pm.expect(body.id).to.eql(pm.collectionVariables.get('tempCustomerId')));",
+                  "pm.test('Tipo PERSONAL', () => pm.expect(body.customerType).to.eql('PERSONAL'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.05 Actualizar cliente (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers/{{tempCustomerId}}",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers",
+                "{{tempCustomerId}}"
+              ]
+            },
+            "description": "Actualiza parcialmente nombre y telefono. Los campos no enviados conservan su valor.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Carla Sofia\",\n  \"phone\": \"999888777\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Nombre actualizado', () => pm.expect(body.firstName).to.eql('Carla Sofia'));",
+                  "pm.test('Telefono actualizado', () => pm.expect(body.phone).to.eql('999888777'));",
+                  "pm.test('Documento sin cambios', () => pm.expect(body.documentNumber).to.eql(pm.collectionVariables.get('tempCustomerDocument')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.06 Rechaza documento duplicado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "El indice unico de `documentNumber` debe impedir registrar dos clientes con el mismo documento. Debe devolver 409.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"{{tempCustomerDocument}}\",\n  \"firstName\": \"Duplicado\",\n  \"lastName\": \"Prueba\",\n  \"email\": \"duplicado@bank.test\",\n  \"phone\": \"987200003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.07 Rechaza cliente inexistente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{customerBase}}/customers/cliente-inexistente-{{$randomInt}}",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers",
+                "cliente-inexistente-{{$randomInt}}"
+              ]
+            },
+            "description": "Consultar un ID que no existe debe devolver 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.08 Eliminar cliente temporal",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{customerBase}}/customers/{{tempCustomerId}}",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers",
+                "{{tempCustomerId}}"
+              ]
+            },
+            "description": "Elimina el cliente temporal. Debe devolver 204."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01.09 Verificar cliente eliminado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{customerBase}}/customers/{{tempCustomerId}}",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers",
+                "{{tempCustomerId}}"
+              ]
+            },
+            "description": "Tras eliminarlo, consultar el mismo ID debe devolver 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Cuentas",
+      "description": "Reglas de SAVINGS, CHECKING y FIXED_TERM: mantenimiento, limite de movimientos, dia permitido, titulares y unicidad por cliente.",
+      "item": [
+        {
+          "name": "02.01 Crear cliente temporal para cuentas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente temporal para probar reglas de cuentas. Guarda `tempAccountCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"ACCT-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Rosa\",\n  \"lastName\": \"Salazar\",\n  \"email\": \"rosa.salazar@bank.test\",\n  \"phone\": \"987300001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('tempAccountCustomerId', body.id);",
+                  "  pm.test('Tipo PERSONAL', () => pm.expect(body.customerType).to.eql('PERSONAL'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.02 Crear cuenta SAVINGS valida",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta de ahorros valida para el cliente temporal. Guarda `tempSavingsId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{tempAccountCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 600,\n  \"monthlyMovementLimit\": 8\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('tempSavingsId', body.id);",
+                  "  pm.collectionVariables.set('tempSavingsNumber', body.accountNumber);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Cuenta SAVINGS', () => pm.expect(body.accountType).to.eql('SAVINGS'));",
+                  "  pm.test('Limite 8', () => pm.expect(Number(body.monthlyMovementLimit)).to.eql(8));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.03 Rechaza segunda SAVINGS para el mismo cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Un cliente PERSONAL solo puede tener una cuenta SAVINGS. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{tempAccountCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 100,\n  \"monthlyMovementLimit\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.04 Rechaza CHECKING con mantenimiento cero",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Las cuentas CHECKING exigen un mantenimiento positivo. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{tempAccountCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 100,\n  \"maintenanceFee\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.05 Rechaza FIXED_TERM sin dia permitido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Las cuentas a plazo fijo exigen `allowedDayOfMonth`. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{tempAccountCustomerId}}\",\n  \"accountType\": \"FIXED_TERM\",\n  \"balance\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.06 Rechaza SAVINGS para cliente BUSINESS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Los clientes BUSINESS solo pueden abrir cuentas CHECKING. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{businessCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 100,\n  \"monthlyMovementLimit\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.07 Rechaza CHECKING BUSINESS sin titulares",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Las cuentas empresariales exigen al menos un titular. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{businessCustomerId}}\",\n  \"accountType\": \"CHECKING\",\n  \"balance\": 100,\n  \"maintenanceFee\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.08 Rechaza cuenta para cliente inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "El Account Service valida el cliente contra Customer Service. Un cliente inexistente debe devolver 404.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"cliente-inexistente-{{$randomInt}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 100,\n  \"monthlyMovementLimit\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.09 Obtener cuenta por ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{personalSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{personalSavingsId}}"
+              ]
+            },
+            "description": "Consulta la cuenta de ahorros principal creada en el setup."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Cuenta SAVINGS', () => pm.expect(body.accountType).to.eql('SAVINGS'));",
+                  "pm.test('Saldo 1000', () => pm.expect(Number(body.balance)).to.eql(1000));",
+                  "pm.test('Limite 10', () => pm.expect(Number(body.monthlyMovementLimit)).to.eql(10));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.10 Listar cuentas del cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/customer/{{personalCustomerId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "customer",
+                "{{personalCustomerId}}"
+              ]
+            },
+            "description": "Devuelve las cuentas del cliente principal. Debe incluir la cuenta SAVINGS."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Respuesta es un arreglo', () => pm.expect(body).to.be.an('array'));",
+                  "pm.test('Incluye la cuenta SAVINGS', () => pm.expect(body.some((item) => item.id === pm.collectionVariables.get('personalSavingsId'))).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.11 Listar todas las cuentas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Listado global de cuentas. Debe ser un arreglo no vacio."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Arreglo no vacio', () => pm.expect(body.length).to.be.greaterThan(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.12 Actualizar cuenta (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{tempSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{tempSavingsId}}"
+              ]
+            },
+            "description": "Actualiza saldo y limite de movimientos de la cuenta temporal.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"balance\": 800,\n  \"monthlyMovementLimit\": 12\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 800', () => pm.expect(Number(body.balance)).to.eql(800));",
+                  "pm.test('Limite 12', () => pm.expect(Number(body.monthlyMovementLimit)).to.eql(12));",
+                  "pm.test('Tipo SAVINGS sin cambios', () => pm.expect(body.accountType).to.eql('SAVINGS'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.13 Eliminar cuenta temporal",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{tempSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{tempSavingsId}}"
+              ]
+            },
+            "description": "Elimina la cuenta temporal. Debe devolver 204."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02.14 Verificar cuenta eliminada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{tempSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{tempSavingsId}}"
+              ]
+            },
+            "description": "Tras eliminarla, consultar el mismo ID debe devolver 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Creditos y tarjetas",
+      "description": "Reglas de creditos PERSONAL y BUSINESS, tarjetas de credito, numero de tarjeta y CRUD de creditos.",
+      "item": [
+        {
+          "name": "03.01 Crear cliente temporal para creditos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente temporal para probar reglas de creditos. Guarda `tempCreditCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"CRED-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Jorge\",\n  \"lastName\": \"Vargas\",\n  \"email\": \"jorge.vargas@bank.test\",\n  \"phone\": \"987400001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('tempCreditCustomerId', body.id);",
+                  "  pm.test('Tipo PERSONAL', () => pm.expect(body.customerType).to.eql('PERSONAL'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.02 Crear credito PERSONAL valido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Credito personal valido para el cliente temporal. Guarda `tempPersonalCreditId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{tempCreditCustomerId}}\",\n  \"creditType\": \"PERSONAL\",\n  \"creditLimit\": 4500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('tempPersonalCreditId', body.id);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Credito PERSONAL', () => pm.expect(body.creditType).to.eql('PERSONAL'));",
+                  "  pm.test('Disponible inicial igual al limite', () => pm.expect(Number(body.availableBalance)).to.eql(4500));",
+                  "  pm.test('Deuda inicial cero', () => pm.expect(Number(body.outstandingDebt)).to.eql(0));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.03 Rechaza segundo credito PERSONAL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Un cliente PERSONAL solo puede tener un credito PERSONAL. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{tempCreditCustomerId}}\",\n  \"creditType\": \"PERSONAL\",\n  \"creditLimit\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.04 Rechaza credito PERSONAL para cliente BUSINESS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Los creditos PERSONAL exigen un cliente PERSONAL. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{businessCustomerId}}\",\n  \"creditType\": \"PERSONAL\",\n  \"creditLimit\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.05 Rechaza credito BUSINESS para cliente PERSONAL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Los creditos BUSINESS exigen un cliente BUSINESS. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{tempCreditCustomerId}}\",\n  \"creditType\": \"BUSINESS\",\n  \"creditLimit\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.06 Rechaza tarjeta sin numero",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Los productos CREDIT_CARD exigen `cardNumber`. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{tempCreditCustomerId}}\",\n  \"creditType\": \"CREDIT_CARD\",\n  \"creditLimit\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.07 Rechaza numero de tarjeta en credito no tarjeta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Solo los productos CREDIT_CARD pueden tener `cardNumber`. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{businessCustomerId}}\",\n  \"creditType\": \"BUSINESS\",\n  \"creditLimit\": 1000,\n  \"cardNumber\": \"4557-9999-0000-1111\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.08 Obtener credito por ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{creditBase}}/credits/{{tempPersonalCreditId}}",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits",
+                "{{tempPersonalCreditId}}"
+              ]
+            },
+            "description": "Consulta el credito personal del cliente temporal."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Credito PERSONAL', () => pm.expect(body.creditType).to.eql('PERSONAL'));",
+                  "pm.test('Limite 4500', () => pm.expect(Number(body.creditLimit)).to.eql(4500));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.09 Listar creditos del cliente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{creditBase}}/credits/customer/{{tempCreditCustomerId}}",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits",
+                "customer",
+                "{{tempCreditCustomerId}}"
+              ]
+            },
+            "description": "Debe incluir el credito PERSONAL del cliente temporal."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Respuesta es un arreglo', () => pm.expect(body).to.be.an('array'));",
+                  "pm.test('Incluye el credito temporal', () => pm.expect(body.some((item) => item.id === pm.collectionVariables.get('tempPersonalCreditId'))).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.10 Listar todos los creditos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{creditBase}}/credits",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits"
+              ]
+            },
+            "description": "Listado global de creditos y tarjetas. Debe ser un arreglo no vacio."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Arreglo no vacio', () => pm.expect(body.length).to.be.greaterThan(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.11 Actualizar tarjeta (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{creditBase}}/credits/{{crudCardId}}",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits",
+                "{{crudCardId}}"
+              ]
+            },
+            "description": "Actualiza la tarjeta CRUD manteniendo `availableBalance + outstandingDebt = creditLimit` (750 + 50 = 800).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"availableBalance\": 750,\n  \"outstandingDebt\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Disponible 750', () => pm.expect(Number(body.availableBalance)).to.eql(750));",
+                  "pm.test('Deuda 50', () => pm.expect(Number(body.outstandingDebt)).to.eql(50));",
+                  "pm.test('Limite 800', () => pm.expect(Number(body.creditLimit)).to.eql(800));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.12 Eliminar tarjeta CRUD",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{creditBase}}/credits/{{crudCardId}}",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits",
+                "{{crudCardId}}"
+              ]
+            },
+            "description": "Elimina la tarjeta destinada a CRUD. Debe devolver 204."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03.13 Verificar tarjeta eliminada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{creditBase}}/credits/{{crudCardId}}",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits",
+                "{{crudCardId}}"
+              ]
+            },
+            "description": "Tras eliminarla, consultar el mismo ID debe devolver 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 Depositos",
+      "description": "Depositos en cuentas, saldo resultante, limite mensual de SAVINGS y restricciones de FIXED_TERM.",
+      "item": [
+        {
+          "name": "04.01 Deposito 100 en SAVINGS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito en la cuenta de ahorros principal. Guarda `deposit100Id`.\n\nLa cuenta tiene limite de 10 movimientos; este es el movimiento 1.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{personalSavingsId}}\",\n  \"amount\": 100,\n  \"description\": \"Deposito de prueba 100\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('deposit100Id', body.id);",
+                  "  pm.test('Tipo DEPOSIT', () => pm.expect(body.transactionType).to.eql('DEPOSIT'));",
+                  "  pm.test('Categoria ACCOUNT', () => pm.expect(body.productCategory).to.eql('ACCOUNT'));",
+                  "  pm.test('Monto 100', () => pm.expect(Number(body.amount)).to.eql(100));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.02 Verificar saldo tras deposito de 100",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{personalSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{personalSavingsId}}"
+              ]
+            },
+            "description": "Saldo esperado: 1000 + 100 = 1100.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 1100', () => pm.expect(Number(body.balance)).to.eql(1100));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.03 Deposito 50 en SAVINGS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Segundo deposito en la cuenta principal. Guarda `deposit50Id`. Movimiento 2 de 10.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{personalSavingsId}}\",\n  \"amount\": 50,\n  \"description\": \"Deposito de prueba 50\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('deposit50Id', body.id);",
+                  "  pm.test('Monto 50', () => pm.expect(Number(body.amount)).to.eql(50));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.04 Verificar saldo tras deposito de 50",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{personalSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{personalSavingsId}}"
+              ]
+            },
+            "description": "Saldo esperado: 1100 + 50 = 1150.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 1150', () => pm.expect(Number(body.balance)).to.eql(1150));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.05 Rechaza deposito en FIXED_TERM con dia no permitido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Los movimientos a plazo fijo solo se permiten en `allowedDayOfMonth`. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{fixedTermWrongDayId}}\",\n  \"amount\": 10,\n  \"description\": \"Deposito fuera del dia permitido\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de dia permitido', () => pm.expect(body.error).to.include('configured day'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.06 Deposito en FIXED_TERM con dia permitido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "La cuenta fue configurada con el dia actual, por lo que el primer movimiento del mes es valido. Guarda `fixedTermDepositId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{fixedTermAllowedId}}\",\n  \"amount\": 10,\n  \"description\": \"Primer y unico movimiento del mes\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('fixedTermDepositId', body.id);",
+                  "  pm.test('Tipo DEPOSIT', () => pm.expect(body.transactionType).to.eql('DEPOSIT'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.07 Rechaza segundo movimiento FIXED_TERM en el mes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Las cuentas a plazo fijo permiten un solo movimiento por mes. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{fixedTermAllowedId}}\",\n  \"amount\": 10,\n  \"description\": \"Segundo movimiento del mes\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de un movimiento por mes', () => pm.expect(body.error).to.include('only one movement'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.08 Crear cliente temporal para limite mensual",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{customerBase}}/customers",
+              "host": [
+                "{{customerBase}}"
+              ],
+              "path": [
+                "customers"
+              ]
+            },
+            "description": "Cliente temporal para probar el limite mensual de la cuenta SAVINGS. Guarda `limitCustomerId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"LIM-{{$timestamp}}-{{$randomInt}}\",\n  \"firstName\": \"Mario\",\n  \"lastName\": \"Quispe\",\n  \"email\": \"mario.quispe@bank.test\",\n  \"phone\": \"987500001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('limitCustomerId', body.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.09 Crear SAVINGS con limite 2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{accountBase}}/accounts",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "Cuenta con limite mensual de 2 movimientos para agotarlo rapidamente. Guarda `limitSavingsId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{limitCustomerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 100,\n  \"monthlyMovementLimit\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('limitSavingsId', body.id);",
+                  "  pm.collectionVariables.set('limitSavingsNumber', body.accountNumber);",
+                  "}",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Limite 2', () => pm.expect(Number(body.monthlyMovementLimit)).to.eql(2));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.10 Deposito 1 de 2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Primer movimiento permitido por el limite mensual.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{limitSavingsId}}\",\n  \"amount\": 10,\n  \"description\": \"Movimiento 1 de 2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.11 Deposito 2 de 2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Segundo movimiento permitido por el limite mensual.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{limitSavingsId}}\",\n  \"amount\": 10,\n  \"description\": \"Movimiento 2 de 2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04.12 Rechaza tercer movimiento por limite mensual",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "El limite mensual ya fue alcanzado. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{limitSavingsId}}\",\n  \"amount\": 10,\n  \"description\": \"Movimiento 3 excede el limite\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de limite mensual', () => pm.expect(body.error).to.include('monthly movement limit'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 Retiros",
+      "description": "Retiros validos, fondos insuficientes, cuentas inexistentes y validacion de monto.",
+      "item": [
+        {
+          "name": "05.01 Retiro 25 de SAVINGS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/withdrawal",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "withdrawal"
+              ]
+            },
+            "description": "Retiro valido de la cuenta principal. Guarda `withdrawal25Id`. Movimiento 3 de 10.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{personalSavingsId}}\",\n  \"amount\": 25,\n  \"description\": \"Retiro de prueba 25\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('withdrawal25Id', body.id);",
+                  "  pm.test('Tipo WITHDRAWAL', () => pm.expect(body.transactionType).to.eql('WITHDRAWAL'));",
+                  "  pm.test('Monto 25', () => pm.expect(Number(body.amount)).to.eql(25));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.02 Verificar saldo tras retiro",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{personalSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{personalSavingsId}}"
+              ]
+            },
+            "description": "Saldo esperado: 1150 - 25 = 1125.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 1125', () => pm.expect(Number(body.balance)).to.eql(1125));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.03 Rechaza retiro por fondos insuficientes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/withdrawal",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "withdrawal"
+              ]
+            },
+            "description": "El monto supera el saldo disponible. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{personalSavingsId}}\",\n  \"amount\": 999999,\n  \"description\": \"Retiro sin fondos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de fondos', () => pm.expect(body.error).to.include('Insufficient'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.04 Rechaza retiro de cuenta inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/withdrawal",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "withdrawal"
+              ]
+            },
+            "description": "El Account Service responde 404 y transacciones lo propaga. Debe devolver 404.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"cuenta-inexistente-{{$randomInt}}\",\n  \"amount\": 10,\n  \"description\": \"Retiro de cuenta inexistente\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "const body = pm.response.json();",
+                  "pm.test('Mensaje de error', () => pm.expect(body.error).to.be.a('string'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05.05 Rechaza retiro con monto cero",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/withdrawal",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "withdrawal"
+              ]
+            },
+            "description": "El contrato exige `amount` mayor o igual a 0.01. Debe devolver 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{personalSavingsId}}\",\n  \"amount\": 0,\n  \"description\": \"Retiro invalido\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 Creditos: pagos y consumos",
+      "description": "Consumos con tarjeta, pagos de deuda, limites de credito disponible y validaciones de producto.",
+      "item": [
+        {
+          "name": "06.01 Consumo de 100 con tarjeta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/card-consumption",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "card-consumption"
+              ]
+            },
+            "description": "Consumo contra la tarjeta de credito principal. Guarda `cardConsumptionId`.\n\nReduce el disponible y aumenta la deuda.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{creditCardId}}\",\n  \"amount\": 100,\n  \"description\": \"Consumo de prueba\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('cardConsumptionId', body.id);",
+                  "  pm.test('Tipo CARD_CONSUMPTION', () => pm.expect(body.transactionType).to.eql('CARD_CONSUMPTION'));",
+                  "  pm.test('Categoria CREDIT', () => pm.expect(body.productCategory).to.eql('CREDIT'));",
+                  "  pm.test('Monto 100', () => pm.expect(Number(body.amount)).to.eql(100));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.02 Verificar tarjeta tras consumo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{creditBase}}/credits/{{creditCardId}}",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits",
+                "{{creditCardId}}"
+              ]
+            },
+            "description": "Disponible esperado: 3000 - 100 = 2900. Deuda esperada: 100."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Disponible 2900', () => pm.expect(Number(body.availableBalance)).to.eql(2900));",
+                  "pm.test('Deuda 100', () => pm.expect(Number(body.outstandingDebt)).to.eql(100));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.03 Pago de 40 a la tarjeta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/credit-payment",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "credit-payment"
+              ]
+            },
+            "description": "Pago parcial de la deuda. Guarda `cardPaymentId`.\n\nAumenta el disponible y reduce la deuda.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{creditCardId}}\",\n  \"amount\": 40,\n  \"description\": \"Pago parcial de tarjeta\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('cardPaymentId', body.id);",
+                  "  pm.test('Tipo CREDIT_PAYMENT', () => pm.expect(body.transactionType).to.eql('CREDIT_PAYMENT'));",
+                  "  pm.test('Monto 40', () => pm.expect(Number(body.amount)).to.eql(40));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.04 Verificar tarjeta tras pago",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{creditBase}}/credits/{{creditCardId}}",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits",
+                "{{creditCardId}}"
+              ]
+            },
+            "description": "Disponible esperado: 2900 + 40 = 2940. Deuda esperada: 100 - 40 = 60."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Disponible 2940', () => pm.expect(Number(body.availableBalance)).to.eql(2940));",
+                  "pm.test('Deuda 60', () => pm.expect(Number(body.outstandingDebt)).to.eql(60));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.05 Rechaza pago mayor a la deuda",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/credit-payment",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "credit-payment"
+              ]
+            },
+            "description": "El pago no puede superar la deuda pendiente. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{creditCardId}}\",\n  \"amount\": 999999,\n  \"description\": \"Pago excesivo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de deuda', () => pm.expect(body.error).to.include('outstanding debt'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.06 Rechaza consumo mayor al disponible",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/card-consumption",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "card-consumption"
+              ]
+            },
+            "description": "El consumo no puede superar el credito disponible. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{creditCardId}}\",\n  \"amount\": 999999,\n  \"description\": \"Consumo excesivo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de disponible', () => pm.expect(body.error).to.include('available credit'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.07 Rechaza consumo en credito que no es tarjeta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/card-consumption",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "card-consumption"
+              ]
+            },
+            "description": "Solo los productos CREDIT_CARD aceptan consumos. Debe devolver 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{personalCreditId}}\",\n  \"amount\": 10,\n  \"description\": \"Consumo sobre credito personal\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const body = pm.response.json();",
+                  "pm.test('Error de tipo de producto', () => pm.expect(body.error).to.include('credit card product'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.08 Rechaza pago de credito inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/credit-payment",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "credit-payment"
+              ]
+            },
+            "description": "El Credit Service responde 404 y transacciones lo propaga. Debe devolver 404.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"credito-inexistente-{{$randomInt}}\",\n  \"amount\": 10,\n  \"description\": \"Pago de credito inexistente\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "const body = pm.response.json();",
+                  "pm.test('Mensaje de error', () => pm.expect(body.error).to.be.a('string'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.09 Verificar credito personal intacto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{creditBase}}/credits/{{personalCreditId}}",
+              "host": [
+                "{{creditBase}}"
+              ],
+              "path": [
+                "credits",
+                "{{personalCreditId}}"
+              ]
+            },
+            "description": "Las operaciones fallidas no deben alterar el credito personal: disponible 5000 y deuda 0."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Disponible 5000', () => pm.expect(Number(body.availableBalance)).to.eql(5000));",
+                  "pm.test('Deuda 0', () => pm.expect(Number(body.outstandingDebt)).to.eql(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.10 Rechaza consumo con monto cero",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/card-consumption",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "card-consumption"
+              ]
+            },
+            "description": "El contrato exige `amount` mayor o igual a 0.01. Debe devolver 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{creditCardId}}\",\n  \"amount\": 0,\n  \"description\": \"Consumo invalido\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06.11 Rechaza consumo sin productId",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/card-consumption",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "card-consumption"
+              ]
+            },
+            "description": "El contrato exige `productId`. Debe devolver 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 10,\n  \"description\": \"Consumo sin producto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 Historial y movimientos",
+      "description": "Consulta, edicion y borrado de movimientos, con verificacion de la reconciliacion del saldo.",
+      "item": [
+        {
+          "name": "07.01 Deposito 50 en cuenta CRUD",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/deposit",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "deposit"
+              ]
+            },
+            "description": "Deposito sobre la cuenta CRUD (saldo inicial 300). Guarda `crudDepositId` y deja el saldo en 350.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{crudSavingsId}}\",\n  \"amount\": 50,\n  \"description\": \"Movimiento para editar y borrar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('crudDepositId', body.id);",
+                  "  pm.test('Tipo DEPOSIT', () => pm.expect(body.transactionType).to.eql('DEPOSIT'));",
+                  "  pm.test('Monto 50', () => pm.expect(Number(body.amount)).to.eql(50));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.02 Obtener movimiento por ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/{{crudDepositId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "{{crudDepositId}}"
+              ]
+            },
+            "description": "Consulta el deposito recien creado por su identificador."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('ID correcto', () => pm.expect(body.id).to.eql(pm.collectionVariables.get('crudDepositId')));",
+                  "pm.test('Monto 50', () => pm.expect(Number(body.amount)).to.eql(50));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.03 Actualizar movimiento a 80",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/{{crudDepositId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "{{crudDepositId}}"
+              ]
+            },
+            "description": "Edita el monto de 50 a 80. El servicio ajusta el saldo del producto por la diferencia (+30).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 80,\n  \"description\": \"Deposito actualizado\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Monto 80', () => pm.expect(Number(body.amount)).to.eql(80));",
+                  "pm.test('Descripcion actualizada', () => pm.expect(body.description).to.eql('Deposito actualizado'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.04 Verificar saldo tras editar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{crudSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{crudSavingsId}}"
+              ]
+            },
+            "description": "Saldo esperado: 300 + 80 = 380.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 380', () => pm.expect(Number(body.balance)).to.eql(380));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.05 Listar movimientos del producto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/product/{{crudSavingsId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "product",
+                "{{crudSavingsId}}"
+              ]
+            },
+            "description": "Debe devolver el deposito editado de la cuenta CRUD."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Un movimiento', () => pm.expect(body.length).to.eql(1));",
+                  "pm.test('Incluye el movimiento editado', () => pm.expect(body[0].id).to.eql(pm.collectionVariables.get('crudDepositId')));",
+                  "pm.test('Monto 80', () => pm.expect(Number(body[0].amount)).to.eql(80));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.06 Listar todos los movimientos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions"
+              ]
+            },
+            "description": "Listado global de movimientos. Debe ser un arreglo no vacio."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Arreglo no vacio', () => pm.expect(body.length).to.be.greaterThan(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.07 Rechaza edicion con monto cero",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/{{crudDepositId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "{{crudDepositId}}"
+              ]
+            },
+            "description": "El contrato exige `amount` mayor o igual a 0.01. Debe devolver 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.08 Rechaza edicion de movimiento inexistente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/movimiento-inexistente-{{$randomInt}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "movimiento-inexistente-{{$randomInt}}"
+              ]
+            },
+            "description": "Editar un ID que no existe debe devolver 404.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "const body = pm.response.json();",
+                  "pm.test('Mensaje de error', () => pm.expect(body.error).to.be.a('string'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.09 Eliminar movimiento",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/{{crudDepositId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "{{crudDepositId}}"
+              ]
+            },
+            "description": "Elimina el deposito y revierte su efecto en el saldo. Debe devolver 204."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.10 Verificar saldo tras eliminar movimiento",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountBase}}/accounts/{{crudSavingsId}}",
+              "host": [
+                "{{accountBase}}"
+              ],
+              "path": [
+                "accounts",
+                "{{crudSavingsId}}"
+              ]
+            },
+            "description": "Saldo esperado: 380 - 80 = 300.00."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Saldo 300', () => pm.expect(Number(body.balance)).to.eql(300));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07.11 Verificar movimiento eliminado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionBase}}/transactions/{{crudDepositId}}",
+              "host": [
+                "{{transactionBase}}"
+              ],
+              "path": [
+                "transactions",
+                "{{crudDepositId}}"
+              ]
+            },
+            "description": "Tras eliminarlo, consultar el mismo ID debe devolver 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "const body = pm.response.json();",
+                  "pm.test('Mensaje de error', () => pm.expect(body.error).to.be.a('string'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 Config Server y salud",
+      "description": "Valida la infraestructura que sí forma parte de la Fase 1: el **Config Server** y la salud de los cuatro microservicios.\n\n**Importante:** Eureka y API Gateway son infraestructura de la **Fase 2**, por eso no se prueban en esta colección.\n\nEl `bank-config-server` debe arrancar con la etiqueta `phase1-completed` para servir las URLs locales (`http://localhost:8081/...`) y no las URLs de Docker (`http://customer-service/...`):\n\n```powershell\n$env:CONFIG_GIT_LABEL=\"phase1-completed\"\nmvn spring-boot:run\n```\n\nSi los tests de configuración fallan con `http://customer-service`, el Config Server está sirviendo la rama `main`: detenlo, define `CONFIG_GIT_LABEL=phase1-completed`, vuelve a arrancarlo y reinicia los servicios.",
+      "item": [
+        {
+          "name": "08.01 Config Server: customer-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configBase}}/customer-service/default",
+              "host": [
+                "{{configBase}}"
+              ],
+              "path": [
+                "customer-service",
+                "default"
+              ]
+            },
+            "description": "Valida que el Config Server entrega la configuración de `customer-service` para la Fase 1 (MongoDB local)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Servicio correcto', () => pm.expect(body.name).to.eql('customer-service'));",
+                  "pm.test('Tiene propertySources', () => pm.expect(body.propertySources).to.be.an('array'));",
+                  "const configText = JSON.stringify(body);\npm.test('MongoDB local', () => pm.expect(configText).to.include('mongodb://localhost:27017'));",
+                  "const configText = JSON.stringify(body);\npm.test('Sin host Docker', () => pm.expect(configText).to.not.include('http://customer-service'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "08.02 Config Server: account-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configBase}}/account-service/default",
+              "host": [
+                "{{configBase}}"
+              ],
+              "path": [
+                "account-service",
+                "default"
+              ]
+            },
+            "description": "La Fase 1 llama a customer-service por `http://localhost:8081`. Si aparece `http://customer-service`, el Config Server está en la rama `main`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Servicio correcto', () => pm.expect(body.name).to.eql('account-service'));",
+                  "pm.test('Tiene propertySources', () => pm.expect(body.propertySources).to.be.an('array'));",
+                  "const configText = JSON.stringify(body);\npm.test('customer-service en localhost:8081', () => pm.expect(configText).to.include('http://localhost:8081/api/v1/customers'));",
+                  "const configText = JSON.stringify(body);\npm.test('Sin host Docker', () => pm.expect(configText).to.not.include('http://customer-service'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "08.03 Config Server: credit-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configBase}}/credit-service/default",
+              "host": [
+                "{{configBase}}"
+              ],
+              "path": [
+                "credit-service",
+                "default"
+              ]
+            },
+            "description": "La Fase 1 llama a customer-service por `http://localhost:8081`. Este es el test que detecta el error `Failed to resolve customer-service` al crear un crédito."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Servicio correcto', () => pm.expect(body.name).to.eql('credit-service'));",
+                  "pm.test('Tiene propertySources', () => pm.expect(body.propertySources).to.be.an('array'));",
+                  "const configText = JSON.stringify(body);\npm.test('customer-service en localhost:8081', () => pm.expect(configText).to.include('http://localhost:8081/api/v1/customers'));",
+                  "const configText = JSON.stringify(body);\npm.test('Sin host Docker', () => pm.expect(configText).to.not.include('http://customer-service'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "08.04 Config Server: transaction-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configBase}}/transaction-service/default",
+              "host": [
+                "{{configBase}}"
+              ],
+              "path": [
+                "transaction-service",
+                "default"
+              ]
+            },
+            "description": "La Fase 1 llama a account-service y credit-service por localhost. Si aparecen hosts Docker, el Config Server está en la rama `main`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Servicio correcto', () => pm.expect(body.name).to.eql('transaction-service'));",
+                  "pm.test('Tiene propertySources', () => pm.expect(body.propertySources).to.be.an('array'));",
+                  "const configText = JSON.stringify(body);\npm.test('account-service en localhost:8082', () => pm.expect(configText).to.include('http://localhost:8082/api/v1/accounts'));",
+                  "const configText = JSON.stringify(body);\npm.test('credit-service en localhost:8083', () => pm.expect(configText).to.include('http://localhost:8083/api/v1/credits'));",
+                  "const configText = JSON.stringify(body);\npm.test('Sin host Docker account', () => pm.expect(configText).to.not.include('http://account-service'));",
+                  "const configText = JSON.stringify(body);\npm.test('Sin host Docker credit', () => pm.expect(configText).to.not.include('http://credit-service'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "08.05 Salud customer-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{customerHost}}/actuator/health",
+              "host": [
+                "{{customerHost}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Actuator health del microservicio. Debe responder `UP`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('customer-service UP', () => pm.expect(body.status).to.eql('UP'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "08.06 Salud account-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{accountHost}}/actuator/health",
+              "host": [
+                "{{accountHost}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Actuator health del microservicio. Debe responder `UP`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('account-service UP', () => pm.expect(body.status).to.eql('UP'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "08.07 Salud credit-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{creditHost}}/actuator/health",
+              "host": [
+                "{{creditHost}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Actuator health del microservicio. Debe responder `UP`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('credit-service UP', () => pm.expect(body.status).to.eql('UP'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "08.08 Salud transaction-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{transactionHost}}/actuator/health",
+              "host": [
+                "{{transactionHost}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Actuator health del microservicio. Debe responder `UP`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('transaction-service UP', () => pm.expect(body.status).to.eql('UP'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "personalCustomerId",
+      "value": ""
+    },
+    {
+      "key": "businessCustomerId",
+      "value": ""
+    },
+    {
+      "key": "crudCustomerId",
+      "value": ""
+    },
+    {
+      "key": "personalSavingsId",
+      "value": ""
+    },
+    {
+      "key": "personalSavingsNumber",
+      "value": ""
+    },
+    {
+      "key": "businessCheckingId",
+      "value": ""
+    },
+    {
+      "key": "businessCheckingNumber",
+      "value": ""
+    },
+    {
+      "key": "fixedTermAllowedId",
+      "value": ""
+    },
+    {
+      "key": "fixedTermAllowedNumber",
+      "value": ""
+    },
+    {
+      "key": "fixedTermWrongDayId",
+      "value": ""
+    },
+    {
+      "key": "fixedTermWrongDayNumber",
+      "value": ""
+    },
+    {
+      "key": "crudSavingsId",
+      "value": ""
+    },
+    {
+      "key": "crudSavingsNumber",
+      "value": ""
+    },
+    {
+      "key": "personalCreditId",
+      "value": ""
+    },
+    {
+      "key": "creditCardId",
+      "value": ""
+    },
+    {
+      "key": "creditCardNumber",
+      "value": ""
+    },
+    {
+      "key": "businessCreditId",
+      "value": ""
+    },
+    {
+      "key": "crudCardId",
+      "value": ""
+    },
+    {
+      "key": "tempCustomerId",
+      "value": ""
+    },
+    {
+      "key": "tempCustomerDocument",
+      "value": ""
+    },
+    {
+      "key": "tempBusinessId",
+      "value": ""
+    },
+    {
+      "key": "tempAccountCustomerId",
+      "value": ""
+    },
+    {
+      "key": "tempSavingsId",
+      "value": ""
+    },
+    {
+      "key": "tempSavingsNumber",
+      "value": ""
+    },
+    {
+      "key": "tempCreditCustomerId",
+      "value": ""
+    },
+    {
+      "key": "tempPersonalCreditId",
+      "value": ""
+    },
+    {
+      "key": "limitCustomerId",
+      "value": ""
+    },
+    {
+      "key": "limitSavingsId",
+      "value": ""
+    },
+    {
+      "key": "limitSavingsNumber",
+      "value": ""
+    },
+    {
+      "key": "todayDay",
+      "value": ""
+    },
+    {
+      "key": "tomorrowDay",
+      "value": ""
+    },
+    {
+      "key": "deposit100Id",
+      "value": ""
+    },
+    {
+      "key": "deposit50Id",
+      "value": ""
+    },
+    {
+      "key": "fixedTermDepositId",
+      "value": ""
+    },
+    {
+      "key": "withdrawal25Id",
+      "value": ""
+    },
+    {
+      "key": "cardConsumptionId",
+      "value": ""
+    },
+    {
+      "key": "cardPaymentId",
+      "value": ""
+    },
+    {
+      "key": "crudDepositId",
+      "value": ""
+    }
+  ]
+}
