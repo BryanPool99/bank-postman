@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "9e2b4e1f-52bb-4f57-a7f8-fase300000001",
     "name": "Bank - Fase 3",
-    "description": "Pruebas de autenticacion JWT, tarjeta de debito y monedero Yanki a traves del API Gateway en localhost:8080.",
+    "description": "Pruebas de autenticacion JWT, tarjeta de debito y monedero Yanki a traves del API Gateway en localhost:8080. Ejecutar las peticiones en orden: el login guarda el JWT en el environment y las demas peticiones lo reutilizan.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -23,7 +23,11 @@
           "type": "text/javascript",
           "exec": [
             "pm.test('Status 200', () => pm.response.to.have.status(200));",
-            "if (pm.response.code === 200) pm.collectionVariables.set('jwt', pm.response.json().accessToken);"
+            "if (pm.response.code === 200) {",
+            "  const token = pm.response.json().accessToken;",
+            "  pm.environment.set('jwt', token);",
+            "  pm.collectionVariables.set('jwt', token);",
+            "}"
           ]
         }
       }]
@@ -41,7 +45,17 @@
           "mode": "raw",
           "raw": "{\n  \"customerId\": \"customer-1\",\n  \"accountId\": \"account-1\",\n  \"holderName\": \"Ana Perez\"\n}"
         }
-      }
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 201', () => pm.response.to.have.status(201));",
+            "if (pm.response.code === 201) pm.collectionVariables.set('debitCardId', pm.response.json().id);"
+          ]
+        }
+      }]
     },
     {
       "name": "03 Registrar wallet Yanki",
@@ -56,7 +70,17 @@
           "mode": "raw",
           "raw": "{\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"12345678\",\n  \"phone\": \"999111222\",\n  \"imei\": \"IMEI-001\",\n  \"email\": \"ana@example.com\"\n}"
         }
-      }
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 201', () => pm.response.to.have.status(201));",
+            "if (pm.response.code === 201) pm.collectionVariables.set('walletId', pm.response.json().id);"
+          ]
+        }
+      }]
     },
     {
       "name": "04 Catalogo Redis - estados tarjeta",
@@ -64,7 +88,17 @@
         "method": "GET",
         "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
         "url": "{{gatewayBase}}/catalogs/debit-card-statuses"
-      }
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Catalogo no vacio', () => pm.expect(pm.response.json().length).to.be.greaterThan(0));"
+          ]
+        }
+      }]
     },
     {
       "name": "05 Catalogo Redis - tipos documento",
@@ -72,7 +106,198 @@
         "method": "GET",
         "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
         "url": "{{gatewayBase}}/catalogs/yanki-document-types"
-      }
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Catalogo no vacio', () => pm.expect(pm.response.json().length).to.be.greaterThan(0));"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "06 Asociar wallet con tarjeta y cuenta",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{jwt}}"}
+        ],
+        "url": "{{yankiBase}}/yanki/wallets/{{walletId}}/associate-card",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"debitCardId\": \"{{debitCardId}}\",\n  \"primaryAccountId\": \"account-1\"\n}"
+        }
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Cuenta primaria asociada', () => pm.expect(pm.response.json().primaryAccountId).to.eql('account-1'));"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "07 Cargar wallet desde cuenta",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{jwt}}"}
+        ],
+        "url": "{{yankiBase}}/yanki/wallets/{{walletId}}/funds/load",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 10.00\n}"
+        },
+        "description": "Devuelve 202 con requestId. El account-service debita la cuenta y el wallet se acredita al recibir el evento de aprobacion."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 202', () => pm.response.to.have.status(202));",
+            "if (pm.response.code === 202) {",
+            "  pm.collectionVariables.set('loadRequestId', pm.response.json().requestId);",
+            "  pm.test('Operacion LOAD pendiente', () => {",
+            "    const body = pm.response.json();",
+            "    pm.expect(body.operation).to.eql('LOAD');",
+            "    pm.expect(body.status).to.eql('PENDING');",
+            "  });",
+            "}"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "08 Retirar wallet hacia cuenta",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{jwt}}"}
+        ],
+        "url": "{{yankiBase}}/yanki/wallets/{{walletId}}/funds/withdraw",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 5.00\n}"
+        },
+        "description": "Devuelve 202 con requestId. El wallet reserva los fondos y el account-service acredita la cuenta; un rechazo devuelve los fondos al wallet."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 202', () => pm.response.to.have.status(202));",
+            "if (pm.response.code === 202) {",
+            "  pm.collectionVariables.set('withdrawRequestId', pm.response.json().requestId);",
+            "  pm.test('Operacion WITHDRAW pendiente', () => {",
+            "    const body = pm.response.json();",
+            "    pm.expect(body.operation).to.eql('WITHDRAW');",
+            "    pm.expect(body.status).to.eql('PENDING');",
+            "  });",
+            "}"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "09 Consultar carga de fondos",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
+        "url": "{{yankiBase}}/yanki/wallets/operations/{{loadRequestId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Estado final de carga', () => {",
+            "  const status = pm.response.json().status;",
+            "  pm.expect(['PENDING', 'APPROVED', 'REJECTED']).to.include(status);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "10 Consultar retiro de fondos",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
+        "url": "{{yankiBase}}/yanki/wallets/operations/{{withdrawRequestId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Estado final de retiro', () => {",
+            "  const status = pm.response.json().status;",
+            "  pm.expect(['PENDING', 'APPROVED', 'REJECTED']).to.include(status);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "11 Compra con tarjeta de debito",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{jwt}}"}
+        ],
+        "url": "{{debitCardBase}}/debit-cards/{{debitCardId}}/purchase",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 25.00,\n  \"merchant\": \"Tienda Demo\"\n}"
+        },
+        "description": "Publica el evento de compra en Kafka. El movimiento queda PENDING hasta que account-service confirma o rechaza el cargo."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Movimiento de compra registrado', () => {",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.amount).to.eql(25);",
+            "  pm.expect(body.status).to.eql('PENDING');",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "12 Movimientos de la tarjeta",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
+        "url": "{{debitCardBase}}/debit-cards/{{debitCardId}}/movements"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Existe al menos un movimiento', () => pm.expect(pm.response.json().length).to.be.greaterThan(0));"
+          ]
+        }
+      }]
     }
   ],
   "variable": [
@@ -80,6 +305,10 @@
     {"key": "authBase", "value": "http://localhost:8080"},
     {"key": "debitCardBase", "value": "http://localhost:8080"},
     {"key": "yankiBase", "value": "http://localhost:8080"},
-    {"key": "gatewayBase", "value": "http://localhost:8080"}
+    {"key": "gatewayBase", "value": "http://localhost:8080"},
+    {"key": "debitCardId", "value": ""},
+    {"key": "walletId", "value": ""},
+    {"key": "loadRequestId", "value": ""},
+    {"key": "withdrawRequestId", "value": ""}
   ]
 }
