@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "9e2b4e1f-52bb-4f57-a7f8-fase300000001",
     "name": "Bank - Fase 3",
-    "description": "Pruebas de autenticacion JWT, tarjeta de debito y monedero Yanki a traves del API Gateway en localhost:8080. Ejecutar las peticiones en orden: el login guarda el JWT en el environment y las demas peticiones lo reutilizan.",
+    "description": "Flujo completo de la Fase 3: JWT, tarjeta de debito, monedero Yanki y pago de credito de terceros. Ejecutar las peticiones en orden. El login guarda el JWT y cada creacion guarda el id necesario para las siguientes peticiones.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -33,7 +33,53 @@
       }]
     },
     {
-      "name": "02 Crear tarjeta de debito",
+      "name": "02 Crear cliente de prueba",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{customerBase}}/customers",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerType\": \"PERSONAL\",\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"7{{$timestamp}}\",\n  \"email\": \"cliente{{$timestamp}}@example.com\",\n  \"firstName\": \"Cliente\",\n  \"lastName\": \"Fase3\",\n  \"phone\": \"999000111\"\n}"
+        },
+        "description": "Crea un cliente nuevo por ejecucion usando el timestamp como documento. No pasa por el gateway porque el gateway solo expone los servicios de la Fase 3."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 201', () => pm.response.to.have.status(201));",
+            "if (pm.response.code === 201) { const id = pm.response.json().id; pm.collectionVariables.set('customerId', id); pm.environment.set('customerId', id); }"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "03 Crear cuenta de prueba",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{accountBase}}/accounts",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"accountType\": \"SAVINGS\",\n  \"balance\": 1000.00,\n  \"monthlyMovementLimit\": 20\n}"
+        },
+        "description": "La cuenta publica su saldo por Kafka, de modo que debit-card-service pueda validar la compra contra la proyeccion local."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 201', () => pm.response.to.have.status(201));",
+            "if (pm.response.code === 201) { const id = pm.response.json().id; pm.collectionVariables.set('accountId', id); pm.environment.set('accountId', id); }"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "04 Crear tarjeta de debito",
       "request": {
         "method": "POST",
         "header": [
@@ -43,7 +89,7 @@
         "url": "{{debitCardBase}}/debit-cards",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"customerId\": \"customer-1\",\n  \"accountId\": \"account-1\",\n  \"holderName\": \"Ana Perez\"\n}"
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"accountId\": \"{{accountId}}\",\n  \"holderName\": \"Cliente Fase3\"\n}"
         }
       },
       "event": [{
@@ -52,13 +98,13 @@
           "type": "text/javascript",
           "exec": [
             "pm.test('Status 201', () => pm.response.to.have.status(201));",
-            "if (pm.response.code === 201) pm.collectionVariables.set('debitCardId', pm.response.json().id);"
+            "if (pm.response.code === 201) { const id = pm.response.json().id; pm.collectionVariables.set('debitCardId', id); pm.environment.set('debitCardId', id); }"
           ]
         }
       }]
     },
     {
-      "name": "03 Registrar wallet Yanki",
+      "name": "05 Registrar wallet Yanki",
       "request": {
         "method": "POST",
         "header": [
@@ -68,7 +114,7 @@
         "url": "{{yankiBase}}/yanki",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"12345678\",\n  \"phone\": \"999111222\",\n  \"imei\": \"IMEI-001\",\n  \"email\": \"ana@example.com\"\n}"
+          "raw": "{\n  \"documentType\": \"DNI\",\n  \"documentNumber\": \"8{{$timestamp}}\",\n  \"phone\": \"9{{$timestamp}}\",\n  \"imei\": \"IMEI-{{$timestamp}}\",\n  \"email\": \"wallet{{$timestamp}}@example.com\"\n}"
         }
       },
       "event": [{
@@ -77,13 +123,19 @@
           "type": "text/javascript",
           "exec": [
             "pm.test('Status 201', () => pm.response.to.have.status(201));",
-            "if (pm.response.code === 201) pm.collectionVariables.set('walletId', pm.response.json().id);"
+            "if (pm.response.code === 201) {",
+            "  const wallet = pm.response.json();",
+            "  pm.collectionVariables.set('walletId', wallet.id);",
+            "  pm.collectionVariables.set('walletPhone', wallet.phone);",
+            "  pm.environment.set('walletId', wallet.id);",
+            "  pm.environment.set('walletPhone', wallet.phone);",
+            "}"
           ]
         }
       }]
     },
     {
-      "name": "04 Catalogo Redis - estados tarjeta",
+      "name": "06 Catalogo Redis - estados tarjeta",
       "request": {
         "method": "GET",
         "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
@@ -101,7 +153,7 @@
       }]
     },
     {
-      "name": "05 Catalogo Redis - tipos documento",
+      "name": "07 Catalogo Redis - tipos documento",
       "request": {
         "method": "GET",
         "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
@@ -119,7 +171,7 @@
       }]
     },
     {
-      "name": "06 Asociar wallet con tarjeta y cuenta",
+      "name": "08 Asociar wallet con tarjeta y cuenta",
       "request": {
         "method": "PATCH",
         "header": [
@@ -129,7 +181,7 @@
         "url": "{{yankiBase}}/yanki/wallets/{{walletId}}/associate-card",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"debitCardId\": \"{{debitCardId}}\",\n  \"primaryAccountId\": \"account-1\"\n}"
+          "raw": "{\n  \"debitCardId\": \"{{debitCardId}}\",\n  \"primaryAccountId\": \"{{accountId}}\"\n}"
         }
       },
       "event": [{
@@ -138,13 +190,13 @@
           "type": "text/javascript",
           "exec": [
             "pm.test('Status 200', () => pm.response.to.have.status(200));",
-            "pm.test('Cuenta primaria asociada', () => pm.expect(pm.response.json().primaryAccountId).to.eql('account-1'));"
+            "pm.test('Cuenta primaria asociada', () => pm.expect(pm.response.json().primaryAccountId).to.eql(pm.collectionVariables.get('accountId')));"
           ]
         }
       }]
     },
     {
-      "name": "07 Cargar wallet desde cuenta",
+      "name": "09 Cargar wallet desde cuenta",
       "request": {
         "method": "POST",
         "header": [
@@ -166,6 +218,7 @@
             "pm.test('Status 202', () => pm.response.to.have.status(202));",
             "if (pm.response.code === 202) {",
             "  pm.collectionVariables.set('loadRequestId', pm.response.json().requestId);",
+            "  pm.environment.set('loadRequestId', pm.response.json().requestId);",
             "  pm.test('Operacion LOAD pendiente', () => {",
             "    const body = pm.response.json();",
             "    pm.expect(body.operation).to.eql('LOAD');",
@@ -177,40 +230,7 @@
       }]
     },
     {
-      "name": "08 Retirar wallet hacia cuenta",
-      "request": {
-        "method": "POST",
-        "header": [
-          {"key": "Content-Type", "value": "application/json"},
-          {"key": "Authorization", "value": "Bearer {{jwt}}"}
-        ],
-        "url": "{{yankiBase}}/yanki/wallets/{{walletId}}/funds/withdraw",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"amount\": 5.00\n}"
-        },
-        "description": "Devuelve 202 con requestId. El wallet reserva los fondos y el account-service acredita la cuenta; un rechazo devuelve los fondos al wallet."
-      },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('Status 202', () => pm.response.to.have.status(202));",
-            "if (pm.response.code === 202) {",
-            "  pm.collectionVariables.set('withdrawRequestId', pm.response.json().requestId);",
-            "  pm.test('Operacion WITHDRAW pendiente', () => {",
-            "    const body = pm.response.json();",
-            "    pm.expect(body.operation).to.eql('WITHDRAW');",
-            "    pm.expect(body.status).to.eql('PENDING');",
-            "  });",
-            "}"
-          ]
-        }
-      }]
-    },
-    {
-      "name": "09 Consultar carga de fondos",
+      "name": "10 Consultar carga de fondos",
       "request": {
         "method": "GET",
         "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
@@ -231,7 +251,41 @@
       }]
     },
     {
-      "name": "10 Consultar retiro de fondos",
+      "name": "11 Retirar wallet hacia cuenta",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{jwt}}"}
+        ],
+        "url": "{{yankiBase}}/yanki/wallets/{{walletId}}/funds/withdraw",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 5.00\n}"
+        },
+        "description": "Repetir la peticion 10 hasta ver APPROVED antes de retirar. El wallet reserva los fondos y el account-service acredita la cuenta; un rechazo devuelve los fondos al wallet."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 202', () => pm.response.to.have.status(202));",
+            "if (pm.response.code === 202) {",
+            "  pm.collectionVariables.set('withdrawRequestId', pm.response.json().requestId);",
+            "  pm.environment.set('withdrawRequestId', pm.response.json().requestId);",
+            "  pm.test('Operacion WITHDRAW pendiente', () => {",
+            "    const body = pm.response.json();",
+            "    pm.expect(body.operation).to.eql('WITHDRAW');",
+            "    pm.expect(body.status).to.eql('PENDING');",
+            "  });",
+            "}"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "12 Consultar retiro de fondos",
       "request": {
         "method": "GET",
         "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
@@ -252,7 +306,7 @@
       }]
     },
     {
-      "name": "11 Compra con tarjeta de debito",
+      "name": "13 Compra con tarjeta de debito",
       "request": {
         "method": "POST",
         "header": [
@@ -282,7 +336,7 @@
       }]
     },
     {
-      "name": "12 Movimientos de la tarjeta",
+      "name": "14 Movimientos de la tarjeta",
       "request": {
         "method": "GET",
         "header": [{"key": "Authorization", "value": "Bearer {{jwt}}"}],
@@ -298,17 +352,105 @@
           ]
         }
       }]
+    },
+    {
+      "name": "15 Crear credito de prueba",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{creditBase}}/credits",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"creditType\": \"PERSONAL\",\n  \"creditLimit\": 1000.00,\n  \"availableBalance\": 800.00,\n  \"outstandingDebt\": 200.00,\n  \"dueDate\": \"{{creditDueDate}}\"\n}"
+        },
+        "description": "Credito vigente con deuda para probar el pago desde una cuenta de otro producto."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 201', () => pm.response.to.have.status(201));",
+            "if (pm.response.code === 201) { const id = pm.response.json().id; pm.collectionVariables.set('creditId', id); pm.environment.set('creditId', id); }"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "16 Pago de credito de terceros",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{transactionBase}}/transactions/credit-payment",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"productId\": \"{{creditId}}\",\n  \"amount\": 50.00,\n  \"description\": \"Pago de credito de terceros\",\n  \"sourceAccountId\": \"{{accountId}}\"\n}"
+        },
+        "description": "Debita la cuenta de origen, actualiza el credito y registra dos movimientos vinculados por transferId."
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 201', () => pm.response.to.have.status(201));",
+            "if (pm.response.code === 201) {",
+            "  const payment = pm.response.json();",
+            "  pm.collectionVariables.set('paymentId', payment.id);",
+            "  pm.collectionVariables.set('paymentTransferId', payment.transferId);",
+            "  pm.environment.set('paymentId', payment.id);",
+            "  pm.environment.set('paymentTransferId', payment.transferId);",
+            "  pm.test('Pago vinculado por transferId', () => pm.expect(payment.transferId).to.be.a('string').and.not.empty);",
+            "}"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "17 Movimientos de la cuenta de origen",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{transactionBase}}/transactions/product/{{accountId}}"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Status 200', () => pm.response.to.have.status(200));",
+            "pm.test('Existe el debito del pago de credito', () => {",
+            "  const movements = pm.response.json();",
+            "  const debit = movements.find(m => m.transactionType === 'CREDIT_PAYMENT_DEBIT');",
+            "  pm.expect(debit).to.not.be.undefined;",
+            "  pm.expect(debit.transferId).to.be.a('string').and.not.empty;",
+            "  pm.expect(debit.transferId).to.eql(pm.collectionVariables.get('paymentTransferId'));",
+            "});"
+          ]
+        }
+      }]
     }
   ],
   "variable": [
     {"key": "jwt", "value": ""},
     {"key": "authBase", "value": "http://localhost:8080"},
+    {"key": "customerBase", "value": "http://localhost:8081/api/v1"},
+    {"key": "accountBase", "value": "http://localhost:8082/api/v1"},
+    {"key": "creditBase", "value": "http://localhost:8083/api/v1"},
+    {"key": "transactionBase", "value": "http://localhost:8084/api/v1"},
     {"key": "debitCardBase", "value": "http://localhost:8080"},
     {"key": "yankiBase", "value": "http://localhost:8080"},
     {"key": "gatewayBase", "value": "http://localhost:8080"},
+    {"key": "customerId", "value": ""},
+    {"key": "accountId", "value": ""},
     {"key": "debitCardId", "value": ""},
     {"key": "walletId", "value": ""},
+    {"key": "walletPhone", "value": ""},
     {"key": "loadRequestId", "value": ""},
-    {"key": "withdrawRequestId", "value": ""}
+    {"key": "withdrawRequestId", "value": ""},
+    {"key": "creditId", "value": ""},
+    {"key": "paymentId", "value": ""},
+    {"key": "paymentTransferId", "value": ""},
+    {"key": "creditDueDate", "value": "2027-12-31"}
   ]
 }
