@@ -3712,7 +3712,7 @@
                   "const body = pm.response.json();",
                   "pm.test('Servicio correcto', () => pm.expect(body.name).to.eql('customer-service'));",
                   "pm.test('Tiene propertySources', () => pm.expect(body.propertySources).to.be.an('array'));",
-                  "const configText = JSON.stringify(body);\npm.test('MongoDB local', () => pm.expect(configText).to.include('mongodb://localhost:27017'));",
+                  "const configText = JSON.stringify(body);\npm.test('MongoDB local', () => pm.expect(configText).to.include('mongodb://127.0.0.1:27018'));",
                   "const configText = JSON.stringify(body);\npm.test('Sin host Docker', () => pm.expect(configText).to.not.include('http://customer-service'));"
                 ],
                 "type": "text/javascript"
